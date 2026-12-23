@@ -3,14 +3,23 @@ import { classColor, type AssetClass } from '../../utils/assetClass'
 import { Icon, type IconName } from './Icon'
 
 /** Two letters on the soft colour of what the line is. */
-export function Monogram({ name, kind }: { name: string; kind: AssetClass }) {
+export function Monogram({
+  name,
+  kind,
+  color = classColor(kind),
+}: {
+  name: string
+  kind: AssetClass
+  /** Its colour on the ring of shares, where the two are seen together. */
+  color?: string
+}) {
   const words = name.replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/)
   const letters = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? '?').slice(0, 2)).toUpperCase()
   return (
     <span
       aria-hidden
       className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center text-[0.8125rem] font-semibold"
-      style={{ backgroundColor: `color-mix(in oklab, ${classColor(kind)} 20%, var(--color-surface))` }}
+      style={{ backgroundColor: `color-mix(in oklab, ${color} 22%, var(--color-surface))` }}
     >
       {letters}
     </span>

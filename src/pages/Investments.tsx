@@ -11,6 +11,7 @@ import type { Scope } from '../hooks/usePortfolio'
 import { FeesSheet } from '../components/placements/FeesSheet'
 import { PerformanceCard } from '../components/placements/PerformanceCard'
 import { PositionsCard } from '../components/placements/PositionsCard'
+import { SharesCard } from '../components/placements/SharesCard'
 import { Hero, Pill } from '../components/ui/Hero'
 import { IconDisc, Row } from '../components/ui/Row'
 import { Section } from '../components/ui/Section'
@@ -32,6 +33,8 @@ interface InvestmentsPageProps {
   spHistory: HistoricalPrice[]
   ndxHistory: HistoricalPrice[]
   day: DayMoves | null
+  /** Colour of each line on the ring of shares. */
+  colors: Map<string, string>
   onSelect: (position: Position) => void
 }
 
@@ -46,6 +49,7 @@ export function InvestmentsPage({
   spHistory,
   ndxHistory,
   day,
+  colors,
   onSelect,
 }: InvestmentsPageProps) {
   const [fees, setFees] = useState(false)
@@ -103,9 +107,17 @@ export function InvestmentsPage({
       )}
 
       <div className="grid lg:grid-cols-5 gap-4 lg:gap-5 items-start">
-        <div className="lg:col-span-3 min-w-0">
+        <div className="lg:col-span-3 min-w-0 grid gap-4 lg:gap-5">
           {positions.length ? (
-            <PositionsCard positions={positions} dayPercent={dayPercent} onSelect={onSelect} />
+            <>
+              <SharesCard positions={positions} colors={colors} onSelect={onSelect} />
+              <PositionsCard
+                positions={positions}
+                colors={colors}
+                dayPercent={dayPercent}
+                onSelect={onSelect}
+              />
+            </>
           ) : (
             <p className="card">
               Plus aucun titre détenu ici : tout a été vendu. Le montant ci-dessus est ce que ces

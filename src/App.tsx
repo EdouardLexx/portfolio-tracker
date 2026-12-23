@@ -24,6 +24,7 @@ import { Outcome } from './components/ui/Form'
 import { Icon } from './components/ui/Icon'
 import { IconDisc, Row } from './components/ui/Row'
 import { formatSyncTime } from './utils/dates'
+import { shareColors } from './utils/shares'
 import { dayMoves } from './utils/today'
 
 // AGPL §13: a modified version offered to users must point to its own source.
@@ -50,6 +51,12 @@ export default function App() {
   const scopeDay = useMemo(
     () => dayMoves(p.positions, quotes, p.transactions),
     [p.positions, quotes, p.transactions]
+  )
+
+  // Given out over the whole portfolio, whatever account is on screen.
+  const colors = useMemo(
+    () => shareColors(allPositions.filter((x) => !SAVINGS_KINDS.includes(x.account))),
+    [allPositions]
   )
 
   // Only offer scopes that actually hold something, plus the combined view.
@@ -194,6 +201,7 @@ export default function App() {
           spHistory={p.spHistory}
           ndxHistory={p.ndxHistory}
           day={scopeDay}
+          colors={colors}
           onSelect={open}
         />
       )
@@ -213,6 +221,7 @@ export default function App() {
         transactions={p.wealthTransactions}
         positions={allPositions}
         market={p.marketHistory}
+        colors={colors}
         loans={p.loans}
         day={wealthDay}
         goal={goal}

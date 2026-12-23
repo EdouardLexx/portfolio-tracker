@@ -206,7 +206,9 @@ affichés : vérifier avant de toucher.
   lignes. Le détail s'ouvre dans un panneau (`Sheet`), il ne s'ajoute pas à la
   page. Listes en `Row`, cartes en `Section`, actions en `btn`.
 - Un accent bleu, et quatre couleurs, une par classe d'actifs (`src/utils/assetClass.ts`),
-  jamais attribuées par rang. Vert et rouge : gains et pertes seulement,
+  jamais attribuées par rang. Seule exception : le cercle de répartition par titre,
+  dont les sept couleurs (`src/utils/shares.ts`) vont du plus gros au plus petit sur
+  tout le portefeuille, quel que soit le compte affiché. Vert et rouge : gains et pertes seulement,
   toujours avec le signe (`formatSignedEUR`, `toneOf`).
 - Téléphone et ordinateur comptent autant : vérifier chaque écran à 360 px et à
   1 360 px, cibles tactiles de 44 px, champs à 16 px au moins.

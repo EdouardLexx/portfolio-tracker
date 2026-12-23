@@ -11,6 +11,8 @@ Application fonctionnelle en local, utilisée au quotidien par son auteur.
 renvoie **0 avertissement, 0 erreur** (une seule exception motivée en
 commentaire, dans `usePortfolio.ts`). `npm audit --omit=dev` : 0 vulnérabilité.
 Dernière version publiée : tag `v1.3.2` ; `package.json` prépare la `2.0.0`.
+La version 2 est en ligne ; l'ancienne interface est conservée telle quelle dans la
+branche `archive/version-1`.
 
 Huit comptes sont gérés (PEA, DEGIRO, Trade Republic, compte-titres Boursorama,
 Ledger, or, Livret A, cash), cinq formats de fichiers sont reconnus.

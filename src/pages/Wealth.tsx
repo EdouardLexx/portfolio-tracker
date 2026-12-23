@@ -18,6 +18,8 @@ interface WealthPageProps {
   transactions: Transaction[]
   positions: Position[]
   market: MarketHistory
+  /** Colour of each line on the ring of shares. */
+  colors: Map<string, string>
   loans: Loan[]
   day: DayMoves | null
   goal: number | null
@@ -30,6 +32,7 @@ export function WealthPage({
   transactions,
   positions,
   market,
+  colors,
   loans,
   day,
   goal,
@@ -67,11 +70,18 @@ export function WealthPage({
 
   return (
     <div className="grid lg:grid-cols-6 gap-4 lg:gap-5">
-      <div className="lg:col-span-4 min-w-0">
+      <div className="lg:col-span-4 min-w-0 grid">
         <WealthCard total={total} series={series} transactions={counted} />
       </div>
       <div className="lg:col-span-2 min-w-0 grid">
-        <SplitCard layers={layers} debt={debt} go={go} />
+        <SplitCard
+          layers={layers}
+          positions={positions}
+          colors={colors}
+          debt={debt}
+          onSelect={onSelect}
+          go={go}
+        />
       </div>
       {day && (
         <div className="lg:col-span-2 min-w-0 grid">

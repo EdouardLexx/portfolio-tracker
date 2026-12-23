@@ -139,8 +139,8 @@ figure dans l'application, page **Données**.
   quel jour, et la période choisie sépare ce qui a été gagné de ce qui a été
   versé. En dessous, la répartition, les mouvements du jour, un objectif avec sa
   date estimée et la projection à dix ans (« Détails » pour changer le rendement).
-- **Placements** — tes titres en liste ou en carte (chacun selon son poids, coloré
-  par son gain), la performance face au S&P 500 et au Nasdaq 100, la répartition
+- **Placements** — la part de chaque titre, en cercle avec les pourcentages ou en
+  carte à l'échelle colorée par le gain, la liste des titres, la performance face au S&P 500 et au Nasdaq 100, la répartition
   par compte et les frais. Un appui sur un titre ouvre sa **fiche** : cours sur
   huit périodes, achats et ventes sur la courbe, position, opérations et chiffres
   du jour.

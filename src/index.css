@@ -18,10 +18,11 @@
  * `bg-sunken`, `text-gain`), never a shade: the dark theme then only has to
  * redefine the roles, below, and no class needs a `dark:` twin.
  *
+ * `static`: some are only named at run time, and would else be left out.
  * One accent leads. The four asset classes were checked for colour-blind
  * readers in the order they are drawn (stocks, gold, crypto, savings).
  */
-@theme {
+@theme static {
   --font-sans: -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
 
   --color-ground: #f3f4f8;
@@ -45,6 +46,17 @@
   --color-gold: #e39a10;
   --color-crypto: #9b6bf2;
   --color-savings: #1fb39b;
+
+  /* One per line held, for the ring of shares: told apart by colour-blind
+     readers in this order, largest first. */
+  --color-share-1: #3f7bf6;
+  --color-share-2: #f0743a;
+  --color-share-3: #1fb39b;
+  --color-share-4: #e39a10;
+  --color-share-5: #ee6489;
+  --color-share-6: #5b9e2d;
+  --color-share-7: #9b6bf2;
+  --color-share-others: #a9aebb;
 
   /* Leaves fast, lands softly. */
   --ease-soft: cubic-bezier(0.32, 0.72, 0, 1);
@@ -73,6 +85,15 @@
   --color-gold: #c98f14;
   --color-crypto: #a578f0;
   --color-savings: #1aa892;
+
+  --color-share-1: #5b8cff;
+  --color-share-2: #dd6a32;
+  --color-share-3: #1aa892;
+  --color-share-4: #c98f14;
+  --color-share-5: #e05a80;
+  --color-share-6: #5a9a34;
+  --color-share-7: #a578f0;
+  --color-share-others: #69707f;
 }
 
 @layer base {

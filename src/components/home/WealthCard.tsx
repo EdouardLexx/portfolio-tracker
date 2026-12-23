@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { Transaction } from '../../types'
+import { useIsNarrow } from '../../hooks/useIsNarrow'
 import { formatEUR, formatRoundEUR, formatSignedRoundEUR } from '../../utils/formatters'
 import { SPANS, spanStart, summariseSpan, type Span, type StrataPoint } from '../../utils/strata'
 import { Hero, Pill } from '../ui/Hero'
@@ -23,6 +24,7 @@ export function WealthCard({
   series: StrataPoint[]
   transactions: Transaction[]
 }) {
+  const narrow = useIsNarrow()
   const [span, setSpan] = useState<Span>('1Y')
   const [cursor, setCursor] = useState<number | null>(null)
 
@@ -47,7 +49,7 @@ export function WealthCard({
   const since = SPANS.find((s) => s.id === span)!.since
 
   return (
-    <section className="card overflow-hidden">
+    <section className="card overflow-hidden flex flex-col">
       <Hero
         label={read ? longDate(read.date) : 'Patrimoine'}
         value={read?.total ?? total}
@@ -68,11 +70,11 @@ export function WealthCard({
         )}
       </Hero>
       {points && points.length > 1 && (
-        <div className="mt-4 -mx-5 sm:-mx-6">
+        <div className="mt-auto pt-4 -mx-5 sm:-mx-6">
           <SmoothChart
             label="Patrimoine au fil du temps"
             lines={lines}
-            height={230}
+            height={narrow ? 220 : 290}
             cursor={cursor}
             onCursor={setCursor}
             describe={(i) => `${longDate(points[i].date)} : ${formatEUR(points[i].total)}`}

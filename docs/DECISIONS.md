@@ -859,7 +859,9 @@ Une bibliothèque de composants : une dépendance de plus, pour un rendu commun 
 beaucoup d'autres applications.
 
 ### Consequence
-Avant d'ajouter un chiffre à une page, se demander s'il n'a pas sa place dans un
+Le cercle de répartition par titre a ses propres couleurs, sept au plus, puis un
+gris pour le reste (`src/utils/shares.ts`) : c'est la seule vue où des titres doivent
+se distinguer entre eux. Avant d'ajouter un chiffre à une page, se demander s'il n'a pas sa place dans un
 panneau. Aucune teinte Tailwind ni variante `dark:` de couleur dans un composant.
 Une nouvelle classe d'actifs demande une couleur vérifiée pour les daltoniens à côté
 des quatre autres.
