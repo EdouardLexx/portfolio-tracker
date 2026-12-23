@@ -1,6 +1,7 @@
 import type { ImportRecord, Loan, Transaction } from '../types'
 import { mergeBackup, parseBackup, createBackup, type BackupData } from './backup'
 import { sortTransactionsDesc } from '../parsers/shared'
+import { mergeSymbols, type SymbolMap } from './symbols'
 
 /**
  * Where the synced copy lives. The real one is Google Drive
@@ -94,6 +95,21 @@ function mergeById<T extends { id: string }>(base: T[], local: T[], remote: T[])
 }
 
 /**
+ * Symbols: what changed since the last sync wins over what did not, so that a
+ * correction, or its withdrawal, travels. Otherwise the user's own choice
+ * wins, then this device.
+ */
+function mergeSymbols3(base: SymbolMap, local: SymbolMap, remote: SymbolMap): SymbolMap {
+  const merged = mergeSymbols(remote, local)
+  for (const key of Object.keys(merged)) {
+    const [b, l, r] = [base[key], local[key], remote[key]].map(stable)
+    if (l !== b && r === b && local[key]) merged[key] = local[key]
+    else if (r !== b && l === b && remote[key]) merged[key] = remote[key]
+  }
+  return merged
+}
+
+/**
  * Combines what changed on this device and on the synced copy since they last
  * agreed (`base`). Without a base (first sync of a device, or after a reset)
  * nothing can be told apart from a deletion, so everything is kept.
@@ -110,7 +126,7 @@ export function mergeThreeWay(
     imports: mergeById<ImportRecord>(base.imports, local.imports, remote.imports).sort((x, y) =>
       y.importedAt.localeCompare(x.importedAt)
     ),
-    symbols: { ...remote.symbols, ...local.symbols },
+    symbols: mergeSymbols3(base.symbols, local.symbols, remote.symbols),
     savings: pick(base.savings, local.savings, remote.savings),
     loans: mergeById<Loan>(base.loans, local.loans, remote.loans),
   }

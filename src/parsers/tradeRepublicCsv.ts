@@ -33,6 +33,9 @@ const num = (v: string | undefined) => {
 /** Fractional shares go to six decimals: anything below is rounding dust. */
 const DUST = 1e-7
 
+/** A grant and its corrections are booked within weeks of each other. */
+const SAME_ACTION_MS = 45 * 86_400_000
+
 /**
  * Buys and sales of the securities account, as they happened: sales carry a
  * negative quantity and bring in their proceeds net of fees. Fees and the
@@ -153,11 +156,21 @@ export function parseTradeRepublicCsv(csvText: string, fileName: string): ParseR
 
     // Free shares come with cancellations booked out of order, some after the
     // sale that closed the line: only their net counts, as a free buy on the
-    // day of the first grant.
-    const actions = list.filter((e) => e.kind === 'adjust')
-    const net = actions.reduce((sum, e) => sum + e.shares, 0)
-    const grant = actions.find((e) => e.shares > 0)
-    if (net > DUST && grant) push(grant, net, 0, 0, 0)
+    // day of the first grant. Actions far apart have nothing to do with each
+    // other: a welcome share must not swallow a split two years later.
+    let batch: Event[] = []
+    const settle = () => {
+      const net = batch.reduce((sum, e) => sum + e.shares, 0)
+      const grant = batch.find((e) => e.shares > 0)
+      if (net > DUST && grant) push(grant, net, 0, 0, 0)
+      batch = []
+    }
+    for (const e of list.filter((event) => event.kind === 'adjust')) {
+      const previous = batch.at(-1)
+      if (previous && Date.parse(e.date) - Date.parse(previous.date) > SAME_ACTION_MS) settle()
+      batch.push(e)
+    }
+    settle()
   }
 
   const s = (n: number) => (n > 1 ? 's' : '')
@@ -177,6 +190,9 @@ export function parseTradeRepublicCsv(csvText: string, fileName: string): ParseR
 
   // Older versions of this parser stored scaled-down buys; this file's lines
   // replace them.
-  const supersedes = [...new Set(events.map((e) => e.ref))]
+  const supersedes = {
+    account: 'traderepublic' as const,
+    refs: [...new Set(events.map((e) => e.ref))],
+  }
   return { transactions: sortTransactionsDesc(transactions), warnings, supersedes }
 }

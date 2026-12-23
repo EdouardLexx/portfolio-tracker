@@ -2,6 +2,7 @@ import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
 import type { Position } from '../types'
 import { formatEUR, formatNumber } from '../utils/formatters'
 import { useIsDark, chartTheme } from '../hooks/useTheme'
+import { useIsNarrow } from '../hooks/useIsNarrow'
 import { hasMarketChart } from '../utils/instrumentChart'
 
 const COLORS = [
@@ -24,8 +25,6 @@ interface Slice {
 
 interface AllocationChartProps {
   positions: Position[]
-  /** Wide layout draws the large labelled donut; narrow keeps a compact one. */
-  wide?: boolean
   /** Opens the chart of a listed line, as a click in the positions table does. */
   onSelect?: (position: Position) => void
 }
@@ -109,10 +108,12 @@ function makeRenderLabel(
 
 export function AllocationChart({
   positions,
-  wide = false,
   onSelect,
 }: AllocationChartProps) {
   const theme = chartTheme(useIsDark())
+  // Labels around the donut need a width a phone does not have: there, the
+  // list below names the slices.
+  const narrow = useIsNarrow()
   const pick = (slice: Slice) => {
     if (slice.clickable) onSelect?.(slice.position)
   }
@@ -145,72 +146,10 @@ export function AllocationChart({
     <div className="flex items-baseline justify-between mb-4 gap-4">
       <h3 className="text-lg font-semibold">Répartition</h3>
       <span className="text-sm text-gray-500 dark:text-gray-400">
-        {data.length} lignes · {formatEUR(total)}
+        {data.length} ligne{data.length > 1 ? 's' : ''} · {formatEUR(total)}
       </span>
     </div>
   )
-
-  if (!wide) {
-    return (
-      <div>
-        {header}
-        <div className="flex flex-col sm:flex-row items-center gap-5">
-          <div className="w-[180px] h-[180px] shrink-0">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={data}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={52}
-                  outerRadius={88}
-                  paddingAngle={2}
-                  stroke="none"
-                  isAnimationActive={false}
-                  onClick={(_, index: number) => pick(data[index])}
-                >
-                  {data.map((d) => (
-                    <Cell
-                      key={d.name}
-                      fill={d.color}
-                      style={{ cursor: d.clickable ? 'pointer' : 'default', outline: 'none' }}
-                    />
-                  ))}
-                </Pie>
-                {tooltip}
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <ul className="w-full flex-1 min-w-0 space-y-1.5">
-            {data.map((d) => (
-              <li
-                key={d.name}
-                onClick={() => pick(d)}
-                className={`flex items-center gap-2.5 text-sm ${d.clickable ? 'cursor-pointer' : ''}`}
-              >
-                <span
-                  className="w-2.5 h-2.5 rounded-sm shrink-0"
-                  style={{ backgroundColor: d.color }}
-                />
-                <span className="font-medium text-gray-800 dark:text-gray-200 flex-1 min-w-0 truncate">
-                  {d.name}
-                </span>
-                <span className="font-semibold text-gray-900 dark:text-gray-100 tabular-nums">
-                  {formatNumber(d.weight, 1)}%
-                </span>
-                <span className="text-gray-400 dark:text-gray-500 text-xs tabular-nums w-[72px] text-right">
-                  {formatEUR(d.value)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div>
@@ -219,20 +158,20 @@ export function AllocationChart({
       <div className="flex flex-col xl:flex-row xl:items-center gap-8">
         <div className="w-full xl:w-[560px] shrink-0">
           {/* Extra height leaves room for the outside labels and their lines. */}
-          <ResponsiveContainer width="100%" height={420}>
-            <PieChart margin={{ top: 10, right: 80, bottom: 10, left: 80 }}>
+          <ResponsiveContainer width="100%" height={narrow ? 240 : 420}>
+            <PieChart margin={narrow ? undefined : { top: 10, right: 80, bottom: 10, left: 80 }}>
               <Pie
                 data={data}
                 dataKey="value"
                 nameKey="name"
                 cx="50%"
                 cy="50%"
-                innerRadius={76}
-                outerRadius={136}
+                innerRadius={narrow ? 62 : 76}
+                outerRadius={narrow ? 110 : 136}
                 paddingAngle={1.5}
                 stroke="none"
                 minAngle={3}
-                label={renderLabel}
+                label={narrow ? undefined : renderLabel}
                 labelLine={false}
                 isAnimationActive={false}
                 onClick={(_, index: number) => pick(data[index])}
@@ -269,9 +208,11 @@ export function AllocationChart({
               />
               <span className="min-w-0 flex-1 truncate">
                 <span className="font-medium text-gray-800 dark:text-gray-200">{d.name}</span>
-                <span className="text-gray-400 dark:text-gray-500 text-xs ml-2">{d.fullName}</span>
+                <span className="block sm:inline truncate text-gray-400 dark:text-gray-500 text-xs sm:ml-2">
+                  {d.fullName}
+                </span>
               </span>
-              <span className="w-20 shrink-0">
+              <span className="hidden sm:block w-20 shrink-0">
                 <span
                   className="block h-1.5 rounded-full"
                   style={{

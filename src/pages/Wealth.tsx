@@ -14,7 +14,7 @@ import { buildLoanSchedule, totalDebtOn } from '../utils/loans'
 import { localToday } from '../utils/dates'
 import { WealthProjection } from '../components/WealthProjection'
 import { ACCOUNTS } from '../types'
-import { summarisePerAccount } from '../utils/calculations'
+import { summarisePerAccount, withoutUnpriced } from '../utils/calculations'
 import { formatEUR, formatNumber } from '../utils/formatters'
 import { useIsDark, chartTheme } from '../hooks/useTheme'
 
@@ -36,7 +36,7 @@ const CLASSES: {
     label: 'Investissements',
     description: 'PEA, CTO, crypto et or physique',
     color: '#3b82f6',
-    accounts: ['pea', 'degiro', 'traderepublic', 'ledger', 'gold'],
+    accounts: ['pea', 'degiro', 'traderepublic', 'boursorama', 'ledger', 'gold'],
   },
   {
     id: 'savings',
@@ -84,6 +84,7 @@ export function WealthPage({
       ...c,
       valueEUR: accounts.reduce((s, a) => s + a.valueEUR, 0),
       costEUR: accounts.reduce((s, a) => s + a.costEUR, 0),
+      boughtEUR: accounts.reduce((s, a) => s + a.boughtEUR, 0),
       accounts,
     }
   })
@@ -91,7 +92,10 @@ export function WealthPage({
   const totalValue = rows.reduce((s, r) => s + r.valueEUR, 0)
   const totalCost = rows.reduce((s, r) => s + r.costEUR, 0)
   const totalGain = totalValue - totalCost
-  const gainPct = totalCost > 0 ? (totalGain / totalCost) * 100 : 0
+  // Against every purchase, sold since or not: once the proceeds of sales are
+  // taken off, what is left can be tiny, or below zero.
+  const totalBought = rows.reduce((s, r) => s + r.boughtEUR, 0)
+  const gainPct = totalBought > 0 ? (totalGain / totalBought) * 100 : 0
 
   const funded = rows.filter((r) => r.valueEUR > 0)
 
@@ -121,7 +125,9 @@ export function WealthPage({
             {formatEUR(totalValue)}
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            sur {formatEUR(totalCost)} apportés
+            {totalCost > 0
+              ? `sur ${formatEUR(totalCost)} apportés`
+              : 'tout ton apport a déjà été récupéré'}
           </p>
         </div>
         {hasLoans && (
@@ -153,7 +159,7 @@ export function WealthPage({
           </p>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             {totalGain >= 0 ? '+' : ''}
-            {formatNumber(gainPct)}% de l'apport
+            {formatNumber(gainPct)}% des sommes placées
           </p>
         </div>
         <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
@@ -217,7 +223,7 @@ export function WealthPage({
           <div className="flex-1 min-w-0 w-full space-y-3">
             {rows.map((r) => {
               const gain = r.valueEUR - r.costEUR
-              const pct = r.costEUR > 0 ? (gain / r.costEUR) * 100 : 0
+              const pct = r.boughtEUR > 0 ? (gain / r.boughtEUR) * 100 : 0
               const share = totalValue > 0 ? (r.valueEUR / totalValue) * 100 : 0
               const empty = r.valueEUR === 0
 
@@ -241,14 +247,14 @@ export function WealthPage({
                     <span className="text-xs text-gray-400 dark:text-gray-500">
                       {r.description}
                     </span>
-                    <span className="ml-auto font-bold text-gray-900 dark:text-gray-100 tabular-nums">
+                    <span className="ml-auto whitespace-nowrap font-bold text-gray-900 dark:text-gray-100 tabular-nums">
                       {empty ? '—' : formatEUR(r.valueEUR)}
+                      {!empty && (
+                        <span className="inline-block w-12 text-right text-xs font-normal text-gray-400 dark:text-gray-500">
+                          {formatNumber(share, 1)}%
+                        </span>
+                      )}
                     </span>
-                    {!empty && (
-                      <span className="text-xs text-gray-400 dark:text-gray-500 tabular-nums w-12 text-right">
-                        {formatNumber(share, 1)}%
-                      </span>
-                    )}
                   </div>
 
                   {!empty && (
@@ -305,7 +311,7 @@ export function WealthPage({
       )}
 
       <WealthProjection
-        transactions={transactions}
+        transactions={withoutUnpriced(transactions, positions)}
         currentValue={totalValue}
       />
 

@@ -1,4 +1,8 @@
-import type { HistoricalPrice, Transaction, SymbolInfo } from '../types'
+import type { HistoricalPrice, Transaction } from '../types'
+import { costOf } from './cost'
+import { DUST, isSale } from './order'
+import { tickerOf } from './symbols'
+import { carryForward, createValuer, type MarketHistory } from './valuation'
 
 export interface PerformancePoint {
   date: string
@@ -22,34 +26,39 @@ export interface PerformanceResult {
   diagnostics: PerformanceDiagnostics
 }
 
-export interface PerformanceInput {
+export interface PerformanceInput extends MarketHistory {
+  /** In today's shares: see `applySplits`. */
   transactions: Transaction[]
-  history: Record<string, HistoricalPrice[]>
-  fxHistory: Record<string, HistoricalPrice[]>
   spHistory: HistoricalPrice[]
   ndxHistory: HistoricalPrice[]
-  rates: Record<string, number>
-  symbols: Record<string, SymbolInfo>
   startDate?: string
 }
 
-/** Last value at or before `date`, so a closed market does not blank a day. */
-function carryForward(history: HistoricalPrice[]): (date: string) => number | null {
-  const sorted = [...history].sort((a, b) => a.date.localeCompare(b.date))
-  let cursor = 0
-  let last: number | null = null
-  return (date: string) => {
-    while (cursor < sorted.length && sorted[cursor].date <= date) {
-      last = sorted[cursor].close
-      cursor++
-    }
-    return last
-  }
+/**
+ * An American index as a euro investor lived it. Left in dollars, holding
+ * exactly the index would read as beating it or trailing it by whatever the
+ * dollar did. Empty without a dollar history: no line beats a wrong one.
+ */
+function indexInEUR(index: HistoricalPrice[], usd: HistoricalPrice[] = []): HistoricalPrice[] {
+  const rateAt = carryForward(usd)
+  return [...index]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .flatMap((day) => {
+      const rate = rateAt(day.date) ?? usd[0]?.close
+      if (!rate) return []
+      const close = day.close / rate
+      return [{ date: day.date, close, adjClose: close }]
+    })
 }
 
 /**
  * Time-weighted return: daily returns chained with contributions netted out,
  * so the curve shows performance rather than how much was paid in.
+ *
+ * Money put in is taken as working from the start of its day, money taken out
+ * as leaving at its end. Setting a purchase against the previous evening's
+ * value alone would make its fees, or its move of the day, weigh on a
+ * portfolio that may have been a hundred times smaller.
  */
 export function computePerformance({
   transactions,
@@ -61,189 +70,115 @@ export function computePerformance({
   symbols,
   startDate = '1900-01-01',
 }: PerformanceInput): PerformanceResult {
-  const empty: PerformanceResult = {
+  const nothing = (skippedDays: string[] = [], unappliedCashFlow = 0): PerformanceResult => ({
     series: [],
-    diagnostics: {
-      skippedDays: [],
-      unappliedCashFlow: 0,
-      outliers: [],
-      pointCount: 0,
-    },
+    diagnostics: { skippedDays, unappliedCashFlow, outliers: [], pointCount: 0 },
+  })
+  if (!transactions.length || !Object.keys(history).length) return nothing()
+
+  const valuer = createValuer({ history, fxHistory, rates, symbols })
+
+  interface Day {
+    shares: Map<string, number>
+    paidIn: number
+    takenOut: number
   }
-  if (!transactions.length || !Object.keys(history).length) return empty
-
-  const priced = new Set(
-    Object.entries(history)
-      .filter(([, h]) => h.length > 0)
-      .map(([ticker]) => ticker)
-  )
-
-  const tickerOf = (tx: Transaction) => tx.symbol ?? symbols[tx.isin]?.symbol
-
-  const currencyByTicker = new Map<string, string>()
-  for (const info of Object.values(symbols)) {
-    currencyByTicker.set(info.symbol, info.currency || 'EUR')
-  }
+  const days = new Map<string, Day>()
   for (const tx of transactions) {
-    if (tx.symbol) currencyByTicker.set(tx.symbol, 'EUR')
+    const ticker = tickerOf(tx, symbols)
+    if (!ticker || !valuer.isPriced(ticker)) continue
+    let day = days.get(tx.date)
+    if (!day) days.set(tx.date, (day = { shares: new Map(), paidIn: 0, takenOut: 0 }))
+    // Netted over the day: the order of its trades does not matter here.
+    day.shares.set(ticker, (day.shares.get(ticker) ?? 0) + tx.quantity)
+    if (isSale(tx)) day.takenOut -= costOf(tx)
+    else day.paidIn += costOf(tx)
   }
 
-  const txsByDate = new Map<
-    string,
-    { ticker: string; qty: number; costEUR: number }[]
-  >()
-  for (const tx of transactions) {
-    const ticker = tickerOf(tx)
-    if (!ticker || !priced.has(ticker)) continue
-    if (!txsByDate.has(tx.date)) txsByDate.set(tx.date, [])
-    txsByDate.get(tx.date)!.push({
-      ticker,
-      qty: tx.quantity,
-      costEUR: tx.amountEUR,
-    })
-  }
-
-  const priceMap = new Map<string, Map<string, number>>()
-  for (const [ticker, hist] of Object.entries(history)) {
-    priceMap.set(ticker, new Map(hist.map((d) => [d.date, d.close])))
-  }
-  const fxMap = new Map<string, Map<string, number>>()
-  for (const [currency, hist] of Object.entries(fxHistory)) {
-    fxMap.set(currency, new Map(hist.map((d) => [d.date, d.close])))
-  }
-
-  // Benchmarks carry forward: a US holiday must not drop a day on which the
-  // portfolio itself traded, because that day's purchases would be lost.
-  const spAt = carryForward(spHistory)
-  const ndxAt = carryForward(ndxHistory)
-
+  // A US holiday must not drop a day on which the portfolio itself traded.
   const allDates = new Set<string>()
   Object.values(history).forEach((h) => h.forEach((d) => allDates.add(d.date)))
   spHistory.forEach((d) => allDates.add(d.date))
   transactions.forEach((t) => allDates.add(t.date))
-  const sortedDates = [...allDates].sort()
 
-  const holdings: Record<string, number> = {}
-  const lastPrice: Record<string, number> = {}
-  const lastFx: Record<string, number> = {}
-
-  const raw: { date: string; twr: number; value: number }[] = []
+  const holdings = new Map<string, number>()
+  const raw: { date: string; twr: number }[] = []
   const skippedDays: string[] = []
   let cumulative = 1
   let prevValue: number | null = null
-  // Carried so a day that cannot be valued does not swallow its purchases.
-  let pendingCashFlow = 0
+  // Carried so a day that cannot be valued does not swallow its trades.
+  let paidIn = 0
+  let takenOut = 0
 
-  for (const date of sortedDates) {
-    const dayTxs = txsByDate.get(date)
-    if (dayTxs) {
-      pendingCashFlow += dayTxs.reduce((s, t) => s + t.costEUR, 0)
-      for (const t of dayTxs) {
+  const chain = (date: string, value: number) => {
+    if (prevValue !== null && prevValue > 0) {
+      const dailyReturn = (value + takenOut) / (prevValue + paidIn)
+      if (Number.isFinite(dailyReturn) && dailyReturn > 0) cumulative *= dailyReturn
+    }
+    paidIn = 0
+    takenOut = 0
+    raw.push({ date, twr: cumulative })
+  }
+
+  for (const date of [...allDates].sort()) {
+    const day = days.get(date)
+    if (day) {
+      paidIn += day.paidIn
+      takenOut += day.takenOut
+      for (const [ticker, shares] of day.shares) {
         // A sale of shares bought before the imported history cannot go short.
-        holdings[t.ticker] = Math.max(0, (holdings[t.ticker] || 0) + t.qty)
+        holdings.set(ticker, Math.max(0, (holdings.get(ticker) ?? 0) + shares))
       }
     }
 
-    const held = Object.keys(holdings).filter((t) => holdings[t] > 1e-9)
+    const held = [...holdings].filter(([, shares]) => shares > DUST)
     if (!held.length) {
-      // Everything sold: the sale proceeds close the period, which restarts
-      // with the next purchase instead of being carried into it.
-      if (prevValue !== null && prevValue > 0 && pendingCashFlow < 0) {
-        const dailyReturn = -pendingCashFlow / prevValue
-        if (Number.isFinite(dailyReturn) && dailyReturn > 0) cumulative *= dailyReturn
-        raw.push({ date, twr: cumulative, value: 0 })
-      }
-      pendingCashFlow = 0
+      // Everything sold: the proceeds close the period, which restarts with
+      // the next purchase instead of being carried into it.
+      if (prevValue !== null && prevValue > 0 && takenOut > 0) chain(date, 0)
+      paidIn = 0
+      takenOut = 0
       prevValue = null
       continue
     }
 
-    let value = 0
-    let complete = true
-    for (const ticker of held) {
-      const price = priceMap.get(ticker)?.get(date) ?? lastPrice[ticker]
-      if (price == null) {
-        complete = false
-        break
-      }
-
-      const currency = currencyByTicker.get(ticker) ?? 'EUR'
-      let fx = 1
-      if (currency !== 'EUR') {
-        fx =
-          fxMap.get(currency)?.get(date) ??
-          lastFx[currency] ??
-          rates[currency] ??
-          0
-        if (!fx) {
-          complete = false
-          break
-        }
-      }
-      value += (holdings[ticker] * price) / fx
+    let value: number | null = 0
+    for (const [ticker, shares] of held) {
+      const price = valuer.priceEUR(ticker, date)
+      value = price == null || value == null ? null : value + shares * price
     }
-
-    if (!complete) {
+    if (value == null) {
       skippedDays.push(date)
       continue
     }
 
-    // Only commit the carried prices once the whole day valued cleanly.
-    for (const ticker of held) {
-      const price = priceMap.get(ticker)?.get(date)
-      if (price != null) lastPrice[ticker] = price
-      const currency = currencyByTicker.get(ticker) ?? 'EUR'
-      if (currency !== 'EUR') {
-        const fx = fxMap.get(currency)?.get(date)
-        if (fx) lastFx[currency] = fx
-      }
-    }
-
-    if (prevValue !== null && prevValue > 0) {
-      const dailyReturn = (value - pendingCashFlow) / prevValue
-      if (Number.isFinite(dailyReturn) && dailyReturn > 0) {
-        cumulative *= dailyReturn
-      }
-    }
-    pendingCashFlow = 0
+    chain(date, value)
     prevValue = value
-
-    raw.push({ date, twr: cumulative, value })
   }
 
+  const unapplied = paidIn - takenOut
   const windowed = raw.filter((p) => p.date >= startDate)
-  if (!windowed.length) {
-    return {
-      ...empty,
-      diagnostics: {
-        skippedDays,
-        unappliedCashFlow: pendingCashFlow,
-        outliers: [],
-        pointCount: 0,
-      },
-    }
-  }
+  if (!windowed.length) return nothing(skippedDays, unapplied)
 
   const twrBase = windowed[0].twr
-  const spBase = spAt(windowed[0].date)
-  const ndxBase = ndxAt(windowed[0].date)
-
-  const spLookup = carryForward(spHistory)
-  const ndxLookup = carryForward(ndxHistory)
-
-  const series: PerformancePoint[] = windowed.map((p) => {
-    const sp = spLookup(p.date)
-    const ndx = ndxLookup(p.date)
-    return {
-      date: p.date,
-      portfolio: Math.round((p.twr / twrBase - 1) * 10000) / 100,
-      sp500: sp != null && spBase ? Math.round((sp / spBase - 1) * 10000) / 100 : null,
-      nasdaq100:
-        ndx != null && ndxBase
-          ? Math.round((ndx / ndxBase - 1) * 10000) / 100
-          : null,
+  /** Change of an index since the first day shown, in percent. */
+  const since = (index: HistoricalPrice[]) => {
+    const at = carryForward(indexInEUR(index, fxHistory.USD))
+    const base = at(windowed[0].date)
+    return (date: string) => {
+      const close = at(date)
+      return close != null && base ? Math.round((close / base - 1) * 10000) / 100 : null
     }
-  })
+  }
+  const sp = since(spHistory)
+  const ndx = since(ndxHistory)
+
+  const series: PerformancePoint[] = windowed.map((p) => ({
+    date: p.date,
+    portfolio: Math.round((p.twr / twrBase - 1) * 10000) / 100,
+    sp500: sp(p.date),
+    nasdaq100: ndx(p.date),
+  }))
 
   const outliers: { date: string; changePercent: number }[] = []
   for (let i = 1; i < series.length; i++) {
@@ -257,7 +192,7 @@ export function computePerformance({
     series,
     diagnostics: {
       skippedDays,
-      unappliedCashFlow: pendingCashFlow,
+      unappliedCashFlow: unapplied,
       outliers,
       pointCount: series.length,
     },

@@ -12,6 +12,26 @@ export function parseFrenchNumber(value: string | null | undefined): number {
   return Number.isFinite(n) ? n : 0
 }
 
+/** The decimal mark of a file, told by the first number that leaves no doubt. */
+export function decimalMark(values: (string | undefined)[]): ',' | '.' {
+  for (const raw of values) {
+    const value = (raw ?? '').replace(/[^\d.,]/g, '')
+    const comma = value.lastIndexOf(',')
+    const dot = value.lastIndexOf('.')
+    if (comma >= 0 && dot >= 0) return comma > dot ? ',' : '.'
+    const at = Math.max(comma, dot)
+    // "1,234" may be a thousand or a fraction: only other lengths tell.
+    if (at > 0 && value.length - at - 1 !== 3) return comma > dot ? ',' : '.'
+  }
+  return ','
+}
+
+export function parseNumber(value: string | null | undefined, decimal: ',' | '.'): number {
+  if (decimal === ',') return parseFrenchNumber(value)
+  const n = parseFloat((value ?? '').replace(/[\s,]/g, ''))
+  return Number.isFinite(n) ? n : 0
+}
+
 /**
  * Stable identity for one execution line. Brokers split a single order into
  * several identical fills, so the content — not just the order reference —

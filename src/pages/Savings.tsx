@@ -3,8 +3,8 @@ import type { Transaction } from '../types'
 import type { ImportOutcome } from '../hooks/usePortfolio'
 import type { SavingsBalance } from '../parsers/savingsManual'
 import { isOpeningBalance, savingsBalance } from '../parsers/savingsManual'
-import { formatEUR, formatHolding, formatNumber } from '../utils/formatters'
-import { localToday } from '../utils/dates'
+import { formatEUR, formatHolding, formatNumber, hiddenInput } from '../utils/formatters'
+import { formatDate, localToday } from '../utils/dates'
 import { parseDecimalInput } from '../utils/input'
 
 interface SavingsPageProps {
@@ -46,9 +46,8 @@ export function SavingsPage({
 
   const [date, setDate] = useState(localToday())
   const [amount, setAmount] = useState('')
-  const [balanceInput, setBalanceInput] = useState(
-    savings ? String(savings.balanceEUR) : ''
-  )
+  const [balanceInput, setBalanceInput] = useState('')
+  const [balanceError, setBalanceError] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null)
   const [openingDate, setOpeningDate] = useState(localToday())
   const [openingAmount, setOpeningAmount] = useState('')
@@ -86,8 +85,13 @@ export function SavingsPage({
   function submitBalance(e: React.FormEvent) {
     e.preventDefault()
     const value = parseDecimalInput(balanceInput)
-    if (!Number.isFinite(value) || value < 0) return
+    if (!Number.isFinite(value) || value < 0) {
+      setBalanceError('Indique le solde affiché par ta banque, par exemple 5 100,00.')
+      return
+    }
+    setBalanceError(null)
     setSavingsBalance(value)
+    setBalanceInput('')
     setSaved(true)
     setTimeout(() => setSaved(false), 2500)
   }
@@ -147,7 +151,7 @@ export function SavingsPage({
           </div>
           <p className="text-xs text-gray-500 dark:text-gray-400 max-w-md">
             {savingsRate
-              ? `Relevé ${savingsRate.since}, source Caisse des Dépôts (données ouvertes). Il est affiché à titre indicatif : les intérêts affichés viennent du solde que tu saisis, pas d'un calcul.`
+              ? `Relevé du ${formatDate(savingsRate.since)}, source Caisse des Dépôts (données ouvertes). Il est affiché à titre indicatif : les intérêts affichés viennent du solde que tu saisis, pas d'un calcul.`
               : "Taux indisponible pour le moment — sans incidence, les intérêts se déduisent du solde saisi."}
           </p>
         </div>
@@ -210,7 +214,7 @@ export function SavingsPage({
                   key={t.id}
                   className="text-xs bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 rounded-full px-3 py-1"
                 >
-                  {t.date} · +{formatEUR(t.interestEUR ?? 0)}
+                  {formatDate(t.date)} · +{formatEUR(t.interestEUR ?? 0)}
                 </li>
               ))}
             </ul>
@@ -265,7 +269,8 @@ export function SavingsPage({
         <h3 className="text-lg font-semibold mb-2">Mettre à jour le solde</h3>
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
           Recopie le solde affiché par ta banque. Les intérêts se déduisent de
-          l'écart avec les versements, ce qui évite d'avoir à les calculer.
+          l'écart avec les versements. Ceux que tu ajouteras ensuite s'y
+          ajouteront tout seuls.
         </p>
 
         <form onSubmit={submitBalance} className="flex flex-wrap items-end gap-3">
@@ -276,8 +281,8 @@ export function SavingsPage({
               inputMode="decimal"
               value={balanceInput}
               onChange={(e) => setBalanceInput(e.target.value)}
-              placeholder={formatHolding(paidIn)}
-              className="w-40 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-200"
+              placeholder={formatHolding(balance)}
+              className={`${hiddenInput()} w-40 px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-200`}
             />
           </label>
           <button
@@ -290,6 +295,11 @@ export function SavingsPage({
             <span className="text-sm text-emerald-600 dark:text-emerald-400">Solde enregistré.</span>
           )}
         </form>
+        {balanceError && (
+          <p className="mt-4 rounded-lg px-4 py-3 text-sm bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300">
+            {balanceError}
+          </p>
+        )}
       </div>
       )}
 
@@ -372,7 +382,7 @@ export function SavingsPage({
                 const shown = tx.interestEUR ?? tx.amountEUR
                 return (
                   <tr key={tx.id} className="border-b border-gray-50 dark:border-gray-800 last:border-0">
-                    <td className="py-2 text-gray-600 dark:text-gray-400">{tx.date}</td>
+                    <td className="py-2 text-gray-600 dark:text-gray-400">{formatDate(tx.date)}</td>
                     <td className="py-2 text-gray-600 dark:text-gray-400">
                       {isOpeningBalance(tx)
                         ? 'Solde de départ'
@@ -412,6 +422,7 @@ export function SavingsPage({
                       ) : (
                         <button
                           onClick={() => setConfirmId(tx.id)}
+                          aria-label={`Supprimer le mouvement du ${formatDate(tx.date)}`}
                           className="text-xs text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400"
                         >
                           ✕
@@ -573,7 +584,7 @@ function CashSection({
                   className="border-b border-gray-50 dark:border-gray-800 last:border-0"
                 >
                   <td className="py-2 text-gray-600 dark:text-gray-400">
-                    {tx.date}
+                    {formatDate(tx.date)}
                   </td>
                   <td
                     className={`py-2 text-right tabular-nums font-medium ${
@@ -607,6 +618,7 @@ function CashSection({
                     ) : (
                       <button
                         onClick={() => setConfirmId(tx.id)}
+                        aria-label={`Supprimer le mouvement du ${formatDate(tx.date)}`}
                         className="text-xs text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400"
                       >
                         ✕

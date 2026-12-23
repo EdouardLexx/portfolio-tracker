@@ -110,33 +110,49 @@ export async function parseLedgerCsv(
   const outgoing = rows.filter((r) => r.type === 'OUT')
   const pending = rows.filter((r) => r.status && r.status !== 'Confirmed')
 
-  if (outgoing.length) {
-    warnings.push(
-      `${fileName} : ${outgoing.length} envoi(s) « OUT » ignoré(s) — les sorties ne sont pas encore gérées.`
-    )
-  }
   if (pending.length) {
     warnings.push(
       `${fileName} : ${pending.length} opération(s) non confirmée(s) ignorée(s).`
     )
   }
 
+  // One operation leaving one of these accounts for another: the coins never
+  // moved out, and counting their arrival would buy them a second time.
+  const leaving = new Set(outgoing.map((r) => `${r.ticker}|${r.hash}`))
+  const internal = incoming.filter((r) => r.hash && leaving.has(`${r.ticker}|${r.hash}`))
+  if (internal.length) {
+    warnings.push(
+      `${fileName} : ${internal.length} transfert(s) entre tes propres comptes, non compté(s) comme achat(s).`
+    )
+  }
+  const sent = outgoing.filter((r) => !internal.some((i) => i.hash === r.hash && i.ticker === r.ticker))
+  if (sent.length) {
+    warnings.push(
+      `${fileName} : ${sent.length} envoi(s) « OUT » ignoré(s) — les sorties ne sont pas encore gérées.`
+    )
+  }
+  const supersedes = { account: 'ledger' as const, refs: internal.map((r) => r.hash) }
+
   const usable = incoming.filter(
-    (r) => (!r.status || r.status === 'Confirmed') && r.amount > 0
+    (r) => (!r.status || r.status === 'Confirmed') && r.amount > 0 && !internal.includes(r)
   )
   if (!usable.length) {
-    return { transactions: [], warnings }
+    return { transactions: [], warnings, supersedes }
   }
 
   const from = usable.map((r) => r.date).sort()[0]
-  const counterCurrency = usable[0].cvTicker || 'USD'
-  const rateAt = await buildRateLookup(counterCurrency, from)
+  const rateIn = new Map<string, (date: string) => number>()
+  for (const currency of new Set(usable.map((r) => r.cvTicker || 'USD'))) {
+    rateIn.set(currency, await buildRateLookup(currency, from))
+  }
 
   const transactions: Transaction[] = []
   let unpriced = 0
+  let worthless = 0
 
   for (const r of usable) {
-    const rate = rateAt(r.date)
+    if (!r.cvAtDate) worthless++
+    const rate = rateIn.get(r.cvTicker || 'USD')!(r.date)
     if (!rate) {
       unpriced++
       continue
@@ -185,5 +201,11 @@ export async function parseLedgerCsv(
     )
   }
 
-  return { transactions, warnings }
+  if (worthless) {
+    warnings.push(
+      `${fileName} : ${worthless} réception(s) sans contre-valeur dans le fichier, comptée(s) avec un coût nul.`
+    )
+  }
+
+  return { transactions, warnings, supersedes }
 }

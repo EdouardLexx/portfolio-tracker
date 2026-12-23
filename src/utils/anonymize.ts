@@ -22,9 +22,19 @@ export interface CsvSample {
 
 // Letters only: an IBAN, an ISIN or an account number is never a code.
 const CODE = /^[A-Z][A-Z_]*$/
+// A column of codes is kept only when it says what it holds, by its header or
+// by values nobody would take for anything else. Capitals prove nothing: a
+// surname and a stock ticker look just the same, and the request is public.
+const CODE_HEADER =
+  /type|cat[ée]gor|class|sens|direction|side|statut|status|state|devise|currency|monnaie|action$|op[ée]ration$|market|march[ée]$/i
+const KNOWN_CODE =
+  /^(BUY|SELL|ACHAT|VENTE|IN|OUT|DEBIT|CREDIT|CASH|STOCK|ETF|FUND|BOND|CRYPTO|CTO|PEA|DIVIDEND|INTEREST|FEE|TAX|DEPOSIT|WITHDRAWAL|TRANSFER|YES|NO|OUI|NON|TRUE|FALSE|EUR|USD|GBP|GBX|CHF|JPY|CAD|AUD|SEK|NOK|DKK|PLN|HKD|SGD)$/
+// Who, or what is held: replaced whatever its values look like.
+const PRIVATE_HEADER =
+  /titulaire|holder|owner|client|b[ée]n[ée]ficiaire|beneficiary|payee|nom\b|name|ticker|symbol|isin|valeur|titre|security|instrument|product|produit|libell|label|descri|commentaire|comment|r[ée]f/i
 // Short labels like « Virements reçus » are kept only under such headers:
 // a name repeated in a column would otherwise pass for a category.
-const LABEL_HEADER = /type|cat[ée]gor|nature|sens|statut|status|devise|currency|class|op[ée]ration$/i
+const LABEL_HEADER = /type|cat[ée]gor|sens|statut|status|devise|currency|class/i
 const LABEL = /^[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' _-]{0,29}$/
 
 const ISO_DATETIME = /^(\d{4})-(\d{2})-(\d{2})([T ])(\d{2}):(\d{2})(.*)$/
@@ -56,6 +66,11 @@ function digits(seed: number) {
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
+
+/** A date, an amount or an account number: a value, which no header is. */
+const looksLikeData = (v: string) =>
+  [ISO_DATETIME, ISO_DATE, DMY, IBAN, NUMBER].some((pattern) => pattern.test(v)) ||
+  (ISIN.test(v) && !/^\d+$/.test(v))
 
 /** Same shape, other characters: digits stay digits, letters stay letters. */
 function scramble(value: string, next: () => number, keepZeros = false): string {
@@ -92,14 +107,20 @@ export function anonymizeCsv(input: string, maxRows = 15): CsvSample | { error: 
   const width = [...widths.entries()].sort((a, b) => b[1] - a[1])[0][0]
   const headerAt = all.findIndex((r) => r.length === width)
   const preamble = all.slice(0, headerAt)
-  const header = all[headerAt]
-  const rows = all.slice(headerAt + 1)
+  // A file without headers starts with someone's data: its first line is then
+  // a line like the others, never shown as it is.
+  const headless = all[headerAt].some((c) => looksLikeData(c.trim()))
+  const header = headless ? all[headerAt].map((_, i) => `Colonne ${i + 1}`) : all[headerAt]
+  const rows = all.slice(headless ? headerAt : headerAt + 1)
   if (!rows.length) return { error: 'Aucune ligne de données sous les en-têtes.' }
 
   const kept = header.map((name, col) => {
     const values = rows.map((r) => (r[col] ?? '').trim()).filter(Boolean)
     if (!values.length) return false
-    if (values.every((v) => CODE.test(v) && v.length <= 40)) return true
+    if (PRIVATE_HEADER.test(name)) return false
+    if (values.every((v) => CODE.test(v) && v.length <= 40)) {
+      return CODE_HEADER.test(name) || values.every((v) => KNOWN_CODE.test(v))
+    }
     const distinct = new Set(values)
     return (
       LABEL_HEADER.test(name) &&

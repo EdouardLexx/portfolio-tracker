@@ -1,14 +1,44 @@
 import type { Transaction, StockQuote } from '../types'
-import { SAVINGS_SYMBOL, CASH_SYMBOL } from '../types'
+import { SAVINGS_SYMBOL, CASH_SYMBOL, MANUAL_SOURCE, OPENING_SOURCE } from '../types'
 import { makeTransactionId } from './shared'
 import { toLocalISODate } from '../utils/dates'
 
+/** The balance copied from the bank, and the moment it was typed. */
 export interface SavingsBalance {
   balanceEUR: number
   updatedAt: string
+  /**
+   * Movements dated that day or later which were already recorded, and so
+   * already part of the balance. Absent from balances typed in older versions.
+   */
+  includedEUR?: number
 }
 
-export const OPENING_SOURCE = 'Solde de départ'
+const paidIn = (rows: Transaction[]) => rows.reduce((s, t) => s + t.amountEUR, 0)
+const dayTyped = (typed: SavingsBalance) => toLocalISODate(new Date(typed.updatedAt))
+
+export function typeBalance(
+  transactions: Transaction[],
+  balanceEUR: number,
+  now = new Date()
+): SavingsBalance {
+  const day = toLocalISODate(now)
+  return {
+    balanceEUR,
+    updatedAt: now.toISOString(),
+    includedEUR: paidIn(
+      transactions.filter((t) => t.account === 'savings' && t.date >= day)
+    ),
+  }
+}
+
+/** What has moved since the balance was typed, which it cannot know about. */
+function movedSince(rows: Transaction[], typed: SavingsBalance): number {
+  const day = dayTyped(typed)
+  return typed.includedEUR == null
+    ? paidIn(rows.filter((t) => t.date > day))
+    : paidIn(rows.filter((t) => t.date >= day)) - typed.includedEUR
+}
 
 /**
  * `opening` records the balance the account held when tracking began: it is
@@ -49,7 +79,7 @@ export function buildSavingsDeposit(
     fxFeesEUR: 0,
     feesEUR: 0,
     orderRef: `${ref}-${date}-${amountEUR}`,
-    source: kind === 'opening' ? OPENING_SOURCE : 'Saisie manuelle',
+    source: kind === 'opening' ? OPENING_SOURCE : MANUAL_SOURCE,
   }
 }
 
@@ -75,17 +105,89 @@ export function migrateOrphanBalance(
 
 /**
  * Livret A balance. Interest lines come from a statement, so they beat a
- * hand-typed balance; with neither, the balance is what was paid in.
+ * hand-typed balance; with neither, the balance is what was paid in. A typed
+ * balance moves with every deposit recorded after it.
  */
 export function savingsBalance(
   transactions: Transaction[],
   typed: SavingsBalance | null
 ): { paidInEUR: number; interestEUR: number; balanceEUR: number } {
   const rows = transactions.filter((t) => t.account === 'savings')
-  const paidInEUR = rows.reduce((s, t) => s + t.amountEUR, 0)
+  const paidInEUR = paidIn(rows)
   const booked = rows.reduce((s, t) => s + (t.interestEUR ?? 0), 0)
-  const balanceEUR = booked ? paidInEUR + booked : (typed?.balanceEUR ?? paidInEUR)
+  const balanceEUR = booked
+    ? paidInEUR + booked
+    : typed
+      ? typed.balanceEUR + movedSince(rows, typed)
+      : paidInEUR
   return { paidInEUR, interestEUR: balanceEUR - paidInEUR, balanceEUR }
+}
+
+/**
+ * The interest a typed balance implies, as a line dated the day it was typed:
+ * no movement carries it, so a curve built from the lines alone would end
+ * below the balance shown beside it.
+ */
+export function typedInterest(
+  transactions: Transaction[],
+  typed: SavingsBalance | null
+): Transaction | null {
+  if (!typed || transactions.some((t) => t.account === 'savings' && t.interestEUR)) return null
+  const { interestEUR } = savingsBalance(transactions, typed)
+  if (Math.abs(interestEUR) < 0.005) return null
+  return {
+    ...buildSavingsDeposit(dayTyped(typed), 0),
+    quantity: 0,
+    interestEUR,
+  }
+}
+
+export interface SavingsImport {
+  /** Stored lines, minus the hand-typed ones the statement covers. */
+  kept: Transaction[]
+  /** Balance held before the statement begins, when it does not go back far enough. */
+  opening: Transaction | null
+  replaced: number
+}
+
+/**
+ * A statement takes over from the movements typed by hand over the period it
+ * covers: both describe the same money, and kept together they count it twice.
+ * A starting balance is worth more than the movements listed when the
+ * statement does not go back to the opening of the account: the difference
+ * then stays, dated the day before the statement begins.
+ */
+export function replaceTypedSavings(
+  stored: Transaction[],
+  statement: Transaction[]
+): SavingsImport {
+  if (!statement.length) return { kept: stored, opening: null, replaced: 0 }
+  const dates = statement.map((t) => t.date).sort()
+  const [from, to] = [dates[0], dates[dates.length - 1]]
+  const today = toLocalISODate(new Date())
+
+  const typed = (t: Transaction) =>
+    t.account === 'savings' && (t.source === MANUAL_SOURCE || isOpeningBalance(t))
+  // A starting balance dated after the last operation still describes it.
+  const covered = stored.filter(
+    (t) => typed(t) && t.date >= from && (t.date <= to || (isOpeningBalance(t) && t.date <= today))
+  )
+  const kept = stored.filter((t) => !covered.includes(t))
+
+  let opening: Transaction | null = null
+  if (covered.some(isOpeningBalance)) {
+    const until = covered.map((t) => t.date).sort()[covered.length - 1]
+    const listed = statement
+      .filter((t) => t.date <= until)
+      .reduce((s, t) => s + t.amountEUR + (t.interestEUR ?? 0), 0)
+    const before = Math.round((paidIn(covered) - listed) * 100) / 100
+    // Under a euro is rounding, not a forgotten balance.
+    if (before >= 1) {
+      const eve = new Date(Date.parse(from) - 86_400_000).toISOString().slice(0, 10)
+      opening = buildSavingsDeposit(eve, before, 'opening')
+    }
+  }
+  return { kept, opening, replaced: covered.length }
 }
 
 /**
@@ -142,7 +244,7 @@ export function buildCashMovement(
     fxFeesEUR: 0,
     feesEUR: 0,
     orderRef: `${CASH_SYMBOL}-${date}-${amountEUR}`,
-    source: 'Saisie manuelle',
+    source: MANUAL_SOURCE,
   }
 }
 

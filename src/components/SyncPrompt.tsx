@@ -91,7 +91,7 @@ export function SyncPrompt({ drive }: { drive: DriveSync }) {
     <div
       role="status"
       aria-live="polite"
-      className="fixed z-50 bottom-4 inset-x-4 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96 flex gap-3 p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg"
+      className="fixed z-50 bottom-20 md:bottom-4 inset-x-4 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-96 flex gap-3 p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-lg"
     >
       <DriveIcon className={`w-5 h-5 shrink-0 mt-0.5 ${status === 'syncing' ? 'animate-pulse' : ''}`} />
       <div className="flex-1 min-w-0">{content}</div>

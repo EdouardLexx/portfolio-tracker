@@ -15,8 +15,10 @@ import {
 import {
   clearSync,
   clearSyncBase,
+  loadPortfolio,
   loadSyncBase,
   loadSyncSettings,
+  onSyncBaseChange,
   saveSyncBase,
   saveSyncSettings,
   type SyncSettings,
@@ -42,11 +44,20 @@ export type SyncPrompt = 'restore' | 'push' | 'pull'
 const NOTHING: BackupData = { transactions: [], imports: [], symbols: {}, savings: null, loans: [] }
 
 /**
- * The content that deserves a sync. Symbols are a cache of ISIN lookups: they
- * travel with every sync but never ask for one on their own, or resolving a
- * freshly pulled ISIN would ask to push right after the pull.
+ * The content that deserves a sync. Symbols found by a lookup are a cache:
+ * they travel with every sync but never ask for one on their own, or resolving
+ * a freshly pulled ISIN would ask to push right after the pull. Those the user
+ * chose are content like any other.
  */
-const contentKey = (data: BackupData) => canonical({ ...data, symbols: {} })
+const contentKey = (data: BackupData) =>
+  canonical({
+    ...data,
+    symbols: Object.fromEntries(
+      Object.entries(data.symbols)
+        .filter(([, info]) => info.manual)
+        .map(([key, info]) => [key, { isin: info.isin, symbol: info.symbol, currency: null, name: '' }])
+    ),
+  })
 
 const count = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`
 
@@ -79,13 +90,19 @@ export function useDriveSync(
     keepToken(tok)
   }, [])
 
-  // The latest data, read when an await returns: the user may edit meanwhile.
-  const dataRef = useRef(data)
   const applyRef = useRef(apply)
   useEffect(() => {
-    dataRef.current = data
     applyRef.current = apply
   })
+  // Another tab may be the one that synced.
+  useEffect(
+    () =>
+      onSyncBaseChange(() => {
+        setBaseKey(contentKey(loadSyncBase() ?? NOTHING))
+        setSettings(loadSyncSettings())
+      }),
+    []
+  )
   const running = useRef(false)
 
   const sync = useCallback(
@@ -96,13 +113,14 @@ export function useDriveSync(
       setMessage(null)
       setNotice(null)
       try {
-        const local = dataRef.current
+        const local = loadPortfolio()
         // An empty device takes the Drive copy as it is: read against an old
         // base, its emptiness would count as deleting everything.
         const restoring = isEmptyData(local)
         const result = await runSync(driveStore(tok), local, restoring ? null : loadSyncBase())
-        // Edits made during the round trip are folded in, then sent next time.
-        const now = dataRef.current
+        // Edits made during the round trip, here or in another tab, are
+        // folded in, then sent next time.
+        const now = loadPortfolio()
         const next =
           canonical(now) === canonical(local)
             ? result.merged
@@ -213,6 +231,8 @@ export function useDriveSync(
   useEffect(() => {
     if (!ready || !autoPull.current) return
     autoPull.current = false
+    // Syncing on opening is this effect's job: the status flips with it.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (settings.enabled && tokenValid(token) && !pending) sync(token)
   }, [ready, settings.enabled, token, pending, sync])
 

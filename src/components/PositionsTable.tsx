@@ -16,6 +16,9 @@ interface PositionsTableProps {
   onSelect?: (position: Position) => void
 }
 
+/** No price: no value and no gain to show, rather than a zero. */
+const NO_VALUE = <span className="font-normal text-gray-400 dark:text-gray-500">—</span>
+
 export function PositionsTable({ positions, showAccount, onSelect }: PositionsTableProps) {
   return (
     <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm overflow-hidden">
@@ -35,7 +38,7 @@ export function PositionsTable({ positions, showAccount, onSelect }: PositionsTa
               <th className="px-4 py-3 font-medium text-right">Total</th>
               <th className="px-4 py-3 font-medium text-right">P&L</th>
               <th className="px-4 py-3 font-medium text-right">%Perf</th>
-              <th className="px-4 py-3 font-medium text-right">%CAGR</th>
+              <th className="px-4 py-3 font-medium text-right">% par an</th>
             </tr>
           </thead>
           <tbody>
@@ -119,36 +122,34 @@ export function PositionsTable({ positions, showAccount, onSelect }: PositionsTa
                         )}
                       </>
                     ) : (
-                      <span className="text-amber-600 dark:text-amber-400 text-xs">non coté</span>
+                      <span className="text-amber-600 dark:text-amber-400 text-xs">sans cours</span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-gray-100 tabular-nums">
-                    {formatEUR(pos.currentValueEUR)}
+                    {pos.priced ? formatEUR(pos.currentValueEUR) : NO_VALUE}
                   </td>
                   <td
                     className={`px-4 py-3 text-right font-medium tabular-nums ${color}`}
                   >
-                    {positive ? '+' : ''}
-                    {formatEUR(pos.pnlEUR)}
+                    {pos.priced ? `${positive ? '+' : ''}${formatEUR(pos.pnlEUR)}` : NO_VALUE}
                   </td>
                   <td
                     className={`px-4 py-3 text-right font-medium tabular-nums ${color}`}
                   >
-                    {positive ? '+' : ''}
-                    {formatNumber(pos.pnlPercent)}%
+                    {pos.priced ? `${positive ? '+' : ''}${formatNumber(pos.pnlPercent)}%` : NO_VALUE}
                   </td>
                   <td
                     className={`px-4 py-3 text-right font-medium tabular-nums ${color}`}
                   >
-                    {pos.cagrPercent == null ? (
+                    {pos.annualPercent == null ? (
                       <span
                         className="text-gray-400 dark:text-gray-500"
-                        title="Détenu depuis moins d'un an"
+                        title={pos.priced ? "Détenu depuis moins d'un an" : 'Sans cours'}
                       >
                         —
                       </span>
                     ) : (
-                      `${formatNumber(pos.cagrPercent)}%`
+                      `${formatNumber(pos.annualPercent)}%`
                     )}
                   </td>
                 </tr>

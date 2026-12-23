@@ -1,78 +1,42 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type {
-  Loan,
-  Transaction,
-  Position,
-  PortfolioSummary,
-  StockQuote,
-  HistoricalPrice,
-  ImportRecord,
-  SymbolInfo,
   AccountKind,
+  Loan,
+  PortfolioSummary,
+  Position,
+  SymbolInfo,
+  Transaction,
 } from '../types'
 import { SAVINGS_KINDS } from '../types'
+import { fetchHistory, fetchInstrument, fetchLivretARate } from '../api/stockApi'
 import { parseDegiroCsv } from '../parsers/degiroCsv'
-import { parseLedgerCsv, isLedgerCsv } from '../parsers/ledgerCsv'
-import { parseTradeRepublicCsv, isTradeRepublicCsv } from '../parsers/tradeRepublicCsv'
-import {
-  parseBoursoramaAccountCsv,
-  isBoursoramaAccountCsv,
-} from '../parsers/boursoramaAccountCsv'
 import {
   GOLD_SPOT_SYMBOL,
-  goldQuotes,
-  goldHistory,
   buildGoldTransaction,
   coinValueEUR,
+  goldQuotes,
   type GoldEntry,
 } from '../parsers/goldManual'
 import {
+  buildCashMovement,
   buildSavingsDeposit,
-  migrateOrphanBalance,
+  cashQuote,
   savingsBalance,
   savingsQuote,
-  buildCashMovement,
-  cashQuote,
-  type SavingsBalance,
+  typeBalance,
+  typedInterest,
 } from '../parsers/savingsManual'
-import { mergeTransactions, sortTransactionsDesc } from '../parsers/shared'
-import {
-  buildPositions,
-  buildSummary,
-  filterByAccount,
-  currenciesUsed,
-  isinsUsed,
-  type FxRates,
-} from '../utils/calculations'
-import {
-  resolveIsins,
-  fetchQuotes,
-  fetchHistory,
-  fetchFxRates,
-  fetchLivretARate,
-} from '../api/stockApi'
-import {
-  loadTransactions,
-  saveTransactions,
-  loadImports,
-  saveImports,
-  loadSymbols,
-  saveSymbols,
-  clearAllData,
-  clearLegacyData,
-  loadSavings,
-  saveSavings,
-  clearSavings,
-  loadLoans,
-  saveLoans,
-} from '../utils/store'
+import { sortTransactionsDesc } from '../parsers/shared'
+import { createBackup, mergeBackup, type Backup, type BackupData } from '../utils/backup'
+import { buildPositions, buildSummary, filterByAccount } from '../utils/calculations'
+import { localToday } from '../utils/dates'
+import { formatEUR } from '../utils/formatters'
+import { applyImport, parseFile, removeRows, type ParsedFile } from '../utils/importFiles'
+import { applySplits } from '../utils/splits'
+import { clearAllData, clearLegacyData, loadPortfolio } from '../utils/store'
 import { useDriveSync } from './useDriveSync'
-import {
-  createBackup,
-  mergeBackup,
-  type Backup,
-  type BackupData,
-} from '../utils/backup'
+import { useMarketData } from './useMarketData'
+import { usePortfolioStore } from './usePortfolioStore'
 
 export interface ImportOutcome {
   ok: boolean
@@ -84,19 +48,13 @@ export interface ImportOutcome {
 
 export type Scope = AccountKind | 'all'
 
-/**
- * What this browser already holds, read once at start. A Livret A balance
- * typed before any movement becomes its opening movement (see
- * `migrateOrphanBalance`); the mount effect then persists that migration.
- */
-function readStoredPortfolio() {
-  const stored = loadTransactions() ?? []
-  const savings = loadSavings()
-  const migrated = migrateOrphanBalance(stored, savings)
-  return migrated
-    ? { transactions: sortTransactionsDesc(migrated), savings: null, migrated: true }
-    : { transactions: stored, savings, migrated: false }
+const NOT_SAVED: ImportOutcome = {
+  ok: false,
+  warnings: [],
+  message: "Impossible d'enregistrer les données (stockage du navigateur indisponible).",
 }
+
+const s = (n: number) => (n > 1 ? 's' : '')
 
 /**
  * `public/Transactions.csv`, a local DEGIRO export used as starting data
@@ -116,249 +74,110 @@ async function readBundledCsv(): Promise<Transaction[]> {
   }
 }
 
+/**
+ * The orchestrator: what is stored (`usePortfolioStore`), what the market says
+ * (`useMarketData`), what they add up to, and every action of the user.
+ */
 export function usePortfolio(scope: Scope) {
-  const [boot] = useState(readStoredPortfolio)
-  const [allTransactions, setAllTransactions] = useState<Transaction[]>(boot.transactions)
-  const [imports, setImports] = useState<ImportRecord[]>(loadImports)
-  const [symbols, setSymbols] = useState<Record<string, SymbolInfo>>(loadSymbols)
-  const [quotes, setQuotes] = useState<StockQuote[]>([])
-  const [history, setHistory] = useState<Record<string, HistoricalPrice[]>>({})
-  const [spHistory, setSpHistory] = useState<HistoricalPrice[]>([])
-  const [ndxHistory, setNdxHistory] = useState<HistoricalPrice[]>([])
-  const [fxHistory, setFxHistory] = useState<Record<string, HistoricalPrice[]>>({})
-  const [rates, setRates] = useState<FxRates>({ EUR: 1 })
-  const [goldSpotUSD, setGoldSpotUSD] = useState(0)
-  const [savings, setSavings] = useState<SavingsBalance | null>(boot.savings)
-  const [loans, setLoans] = useState<Loan[]>(loadLoans)
-  const [savingsRate, setSavingsRate] = useState<{
-    rate: number
-    since: string
-  } | null>(null)
+  const store = usePortfolioStore()
+  const { data, commitTransactions, commitImports, commitSymbols, commitLoans, commitSavings } = store
+  const { transactions: allTransactions, symbols, savings, loans, imports } = data
+
+  const [savingsRate, setSavingsRate] = useState<{ rate: number; since: string } | null>(null)
   // Without stored data, the bundled CSV (if any) is fetched before anything
   // can be priced.
-  const [ready, setReady] = useState(boot.transactions.length > 0)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  // Every change of the transactions reloads the market data; a slower,
-  // older load must not land on top of the newer one.
-  const loadId = useRef(0)
+  const [ready, setReady] = useState(() => allTransactions.length > 0)
+
+  const { market, loading, error, settled, refresh, reset } = useMarketData(
+    allTransactions,
+    symbols,
+    ready,
+    commitSymbols
+  )
+  const { rates, history, fxHistory, spHistory, ndxHistory, splits } = market
 
   const seedFromBundledCsv = useCallback(() => {
     readBundledCsv().then((seeded) => {
-      if (seeded.length) saveTransactions(seeded)
-      setAllTransactions(seeded)
+      // The user may have imported something meanwhile: theirs comes first.
+      if (seeded.length) commitTransactions((stored) => (stored.length ? stored : seeded))
       setReady(true)
     })
-  }, [])
+  }, [commitTransactions])
 
   useEffect(() => {
     clearLegacyData()
-    if (boot.migrated && saveTransactions(boot.transactions)) clearSavings()
-
     // Published by the Caisse des Dépôts; missing rate is not fatal.
     fetchLivretARate()
       .then(setSavingsRate)
       .catch(() => setSavingsRate(null))
+    if (!loadPortfolio().transactions.length) seedFromBundledCsv()
+  }, [seedFromBundledCsv])
 
-    if (!boot.transactions.length) seedFromBundledCsv()
-  }, [boot, seedFromBundledCsv])
+  // --- What it all adds up to
 
-  /** Resolves any ISIN we have not seen before, then caches it. */
-  const ensureSymbols = useCallback(
-    async (txs: Transaction[]): Promise<Record<string, SymbolInfo>> => {
-      const known = loadSymbols()
-      const needResolving = new Set(
-        txs.filter((t) => !t.symbol).map((t) => t.isin)
-      )
-      const missing = isinsUsed(txs).filter(
-        (isin) => needResolving.has(isin) && !known[isin]
-      )
-      if (!missing.length) return known
-
-      // Product names let the server retry by name when an ISIN is unindexed.
-      const names: Record<string, string> = {}
-      for (const tx of txs) {
-        if (missing.includes(tx.isin)) names[tx.isin] = tx.productName
-      }
-
-      const resolved = await resolveIsins(missing, names)
-      const next = { ...known }
-      for (const info of resolved) next[info.isin] = info
-
-      saveSymbols(next)
-      setSymbols(next)
-      return next
-    },
-    []
+  /** Every line in today's shares; the stored ones stay as brokers wrote them. */
+  const currentTransactions = useMemo(
+    () => applySplits(allTransactions, symbols, splits),
+    [allTransactions, symbols, splits]
   )
-
-  const loadMarketData = useCallback(
-    async (txs: Transaction[]) => {
-      const id = ++loadId.current
-      const current = () => id === loadId.current
-      if (!txs.length) {
-        setLoading(false)
-        return
-      }
-
-      try {
-        setLoading(true)
-        setError(null)
-
-        const symbolMap = await ensureSymbols(txs)
-
-        // Coins have no listing of their own: their value is derived from the
-        // gold spot price, so they are priced separately from market tickers.
-        const coinIds = [
-          ...new Set(
-            txs.filter((t) => t.account === 'gold').map((t) => t.symbol!)
-          ),
-        ]
-        const tickers = [
-          ...new Set(
-            txs
-              .filter(
-                (t) => t.account !== 'gold' && !SAVINGS_KINDS.includes(t.account)
-              )
-              .map((t) => t.symbol ?? symbolMap[t.isin]?.symbol)
-              .filter(Boolean)
-          ),
-        ] as string[]
-
-        // Gold spot is always fetched: the Or tab shows the current price of a
-        // coin before any purchase has been recorded. It is quoted in USD.
-        const currencies = [
-          ...new Set([
-            ...currenciesUsed(txs),
-            'USD',
-            ...tickers.map((t) =>
-              Object.values(symbolMap).find((s) => s.symbol === t)?.currency
-            ),
-          ]),
-        ].filter(Boolean) as string[]
-
-        const marketSymbols = [...tickers, GOLD_SPOT_SYMBOL]
-
-        const [quotesData, fxData] = await Promise.all([
-          fetchQuotes(marketSymbols),
-          fetchFxRates(currencies),
-        ])
-        if (!current()) return
-
-        const spotUSD =
-          quotesData.find((q) => q.symbol === GOLD_SPOT_SYMBOL)?.price ?? 0
-        const usdRate = fxData.USD ?? 1
-        setGoldSpotUSD(spotUSD)
-
-        setQuotes([
-          ...quotesData.filter((q) => q.symbol !== GOLD_SPOT_SYMBOL),
-          ...goldQuotes(coinIds, spotUSD, usdRate),
-        ])
-        setRates(fxData)
-
-        const from = txs.map((t) => t.date).sort()[0]
-
-        const foreign = currencies.filter((c) => c !== 'EUR')
-        const results = await Promise.allSettled([
-          ...tickers.map((t) => fetchHistory(t, from)),
-          fetchHistory('^GSPC', from),
-          fetchHistory('^NDX', from),
-          ...foreign.map((c) => fetchHistory(`EUR${c}=X`, from)),
-          ...(coinIds.length ? [fetchHistory(GOLD_SPOT_SYMBOL, from)] : []),
-        ])
-        if (!current()) return
-
-        const histMap: Record<string, HistoricalPrice[]> = {}
-        tickers.forEach((ticker, i) => {
-          const r = results[i]
-          if (r.status === 'fulfilled') histMap[ticker] = r.value
-        })
-
-        const sp = results[tickers.length]
-        if (sp?.status === 'fulfilled') setSpHistory(sp.value)
-
-        const ndx = results[tickers.length + 1]
-        if (ndx?.status === 'fulfilled') setNdxHistory(ndx.value)
-
-        const fxHist: Record<string, HistoricalPrice[]> = {}
-        foreign.forEach((currency, i) => {
-          const r = results[tickers.length + 2 + i]
-          if (r?.status === 'fulfilled') fxHist[currency] = r.value
-        })
-        setFxHistory(fxHist)
-
-        if (coinIds.length) {
-          const spot = results[tickers.length + 2 + foreign.length]
-          if (spot?.status === 'fulfilled') {
-            for (const coinId of coinIds) {
-              histMap[coinId] = goldHistory(
-                coinId,
-                spot.value,
-                fxHist.USD ?? [],
-                usdRate
-              )
-            }
-          }
-        }
-        setHistory(histMap)
-      } catch (err) {
-        if (current()) setError(err instanceof Error ? err.message : 'Erreur inconnue')
-      } finally {
-        if (current()) setLoading(false)
-      }
-    },
-    [ensureSymbols]
-  )
-
-  useEffect(() => {
-    // Fetching is this effect's job: the loading flag flips with it.
-    // oxlint-disable-next-line react/set-state-in-effect
-    if (ready) loadMarketData(allTransactions)
-  }, [ready, allTransactions, loadMarketData])
 
   // The scoped view feeds the Investissements page only, where a savings
-  // account has no place — Patrimoine reads `allTransactions` instead.
+  // account has no place — Patrimoine reads everything instead.
   const transactions = useMemo(
     () =>
-      filterByAccount(allTransactions, scope).filter(
+      filterByAccount(currentTransactions, scope).filter(
         (t) => !SAVINGS_KINDS.includes(t.account)
       ),
-    [allTransactions, scope]
+    [currentTransactions, scope]
   )
 
-  // The savings balance is typed in rather than fetched, so its quote is built
-  // here and refreshes as soon as the balance changes.
-  const effectiveQuotes = useMemo(() => {
-    const deposits = allTransactions.filter((t) => t.account === 'savings')
-    if (!deposits.length) return quotes
-    const { balanceEUR } = savingsBalance(deposits, savings)
-    const units = deposits.filter((t) => t.quantity > 0).length
-    return [...quotes, savingsQuote(balanceEUR, units)]
-  }, [quotes, allTransactions, savings])
+  const goldSpotUSD = market.quotes.find((q) => q.symbol === GOLD_SPOT_SYMBOL)?.price ?? 0
 
-  const withCash = useMemo(() => {
+  // Gold coins, the Livret A and cash have no listing: their quotes are built
+  // here, so the rest of the code treats them as any other line.
+  const quotes = useMemo(() => {
+    const coinIds = [
+      ...new Set(allTransactions.filter((t) => t.account === 'gold').map((t) => t.symbol!)),
+    ]
+    const deposits = allTransactions.filter((t) => t.account === 'savings')
     const moves = allTransactions.filter((t) => t.account === 'cash')
-    if (!moves.length) return effectiveQuotes
-    const held = moves.reduce((s, t) => s + t.amountEUR, 0)
-    return [...effectiveQuotes, cashQuote(held, moves.length)]
-  }, [effectiveQuotes, allTransactions])
+    return [
+      ...market.quotes,
+      ...goldQuotes(coinIds, goldSpotUSD, rates.USD),
+      ...(deposits.length
+        ? [
+            savingsQuote(
+              savingsBalance(deposits, savings).balanceEUR,
+              deposits.filter((t) => t.quantity > 0).length
+            ),
+          ]
+        : []),
+      ...(moves.length
+        ? [cashQuote(moves.reduce((sum, t) => sum + t.amountEUR, 0), moves.length)]
+        : []),
+    ]
+  }, [market.quotes, goldSpotUSD, rates, allTransactions, savings])
 
   const positions: Position[] = useMemo(
-    () => buildPositions(transactions, symbols, withCash, rates),
-    [transactions, symbols, withCash, rates]
+    () => buildPositions(transactions, symbols, quotes, rates),
+    [transactions, symbols, quotes, rates]
   )
-
-  // Patrimoine counts everything, savings included — unlike the scoped set
-  // above, which feeds the Investissements page.
   const allPositions: Position[] = useMemo(
-    () => buildPositions(allTransactions, symbols, withCash, rates),
-    [allTransactions, symbols, withCash, rates]
+    () => buildPositions(currentTransactions, symbols, quotes, rates),
+    [currentTransactions, symbols, quotes, rates]
   )
 
+  // Kept once everything is sold: the gains made do not vanish with the lines.
   const summary: PortfolioSummary | null = useMemo(
-    () => (positions.length ? buildSummary(positions, transactions) : null),
+    () => (transactions.length ? buildSummary(positions, transactions) : null),
     [positions, transactions]
   )
+
+  /** With the interest of a typed Livret A balance, which no line carries. */
+  const wealthTransactions = useMemo(() => {
+    const interest = typedInterest(currentTransactions, savings)
+    return interest ? [...currentTransactions, interest] : currentTransactions
+  }, [currentTransactions, savings])
 
   const accountsPresent = useMemo(
     () => [...new Set(allTransactions.map((t) => t.account))],
@@ -367,117 +186,51 @@ export function usePortfolio(scope: Scope) {
 
   const unresolvedIsins = useMemo(
     () =>
-      [...new Set(allTransactions.map((t) => t.isin))].filter(
+      [...new Set(allTransactions.filter((t) => !t.symbol).map((t) => t.isin))].filter(
         (isin) => isin && !symbols[isin]
       ),
     [allTransactions, symbols]
   )
 
+  // --- Actions
+
   const importFiles = useCallback(
     async (files: File[]): Promise<ImportOutcome> => {
-      const incoming: Transaction[] = []
-      const superseded = new Set<string>()
-      const warnings: string[] = []
-      const records: ImportRecord[] = []
-      let linesRead = 0
+      const parsed: ParsedFile[] = []
+      for (const file of files) parsed.push(await parseFile(file))
+      const warnings = parsed.flatMap((f) => f.result.warnings)
+      const linesRead = parsed.reduce((sum, f) => sum + f.result.transactions.length, 0)
 
-      for (const file of files) {
-        const isPdf =
-          file.type === 'application/pdf' ||
-          file.name.toLowerCase().endsWith('.pdf')
-
-        let result
-        if (isPdf) {
-          // pdf.js is heavy: loaded on the first PDF, not on every start.
-          const { parseBoursoramaPdf } = await import('../parsers/boursoramaPdf')
-          result = await parseBoursoramaPdf(file)
-        } else {
-          const text = await file.text()
-          if (isLedgerCsv(text)) {
-            result = await parseLedgerCsv(text, file.name)
-          } else if (isTradeRepublicCsv(text)) {
-            result = parseTradeRepublicCsv(text, file.name)
-          } else if (isBoursoramaAccountCsv(text)) {
-            result = parseBoursoramaAccountCsv(text, file.name)
-            // Imported statements are authoritative; drop any manual balance.
-            if (result.transactions.length) {
-              clearSavings()
-              setSavings(null)
-            }
-          } else {
-            result = parseDegiroCsv(text, file.name)
-          }
-        }
-
-        warnings.push(...result.warnings)
-        incoming.push(...result.transactions)
-        for (const ref of result.supersedes ?? []) superseded.add(ref)
-        linesRead += result.transactions.length
-
-        records.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          fileName: file.name,
-          kind: isPdf ? 'pdf' : 'csv',
-          account: result.transactions[0]?.account ?? (result.supersedes ? 'traderepublic' : 'degiro'),
-          importedAt: new Date().toISOString(),
-          linesInFile: result.transactions.length,
-          added: 0,
-          duplicates: 0,
-        })
-      }
-
-      // A file that restates its lines (sales since the last import) drops
-      // the stored versions it no longer yields.
-      const incomingIds = new Set(incoming.map((t) => t.id))
-      const kept = allTransactions.filter(
-        (t) =>
-          !superseded.has(t.orderRef) ||
-          t.account !== 'traderepublic' ||
-          incomingIds.has(t.id)
-      )
-      const replaced = allTransactions.length - kept.length
-
-      if (!incoming.length && !replaced) {
+      // Applied to what is stored now: reading the files took time.
+      let done = applyImport(loadPortfolio().transactions, parsed)
+      if (!linesRead && !done.replaced) {
         return {
           ok: false,
           warnings,
-          message:
-            warnings[0] ??
-            "Aucune transaction lisible dans le ou les fichiers fournis.",
+          message: warnings[0] ?? 'Aucune transaction lisible dans le ou les fichiers fournis.',
         }
       }
+      const saved = commitTransactions((stored) => {
+        done = applyImport(stored, parsed)
+        return done.transactions
+      })
+      if (!saved) return { ...NOT_SAVED, warnings }
+      commitImports(done.records)
+      // Imported statements are authoritative; drop any typed balance.
+      if (done.savingsImported) commitSavings(null)
+      setReady(true)
 
-      const { merged, added, duplicates } = mergeTransactions(kept, incoming)
-
-      if (!saveTransactions(merged)) {
-        return {
-          ok: false,
-          warnings,
-          message:
-            "Impossible d'enregistrer les données (stockage du navigateur indisponible).",
-        }
-      }
-
-      // Attribute the added/duplicate split across the files of this batch.
-      let remaining = added
-      for (const rec of records) {
-        const take = Math.min(rec.linesInFile, remaining)
-        rec.added = take
-        rec.duplicates = rec.linesInFile - take
-        remaining -= take
-      }
-
-      const nextImports = [...records.reverse(), ...imports]
-      saveImports(nextImports)
-      setImports(nextImports)
-      setAllTransactions(merged)
-
-      const s = (n: number) => (n > 1 ? 's' : '')
+      const { added, duplicates, replaced, openingEUR } = done
       return {
         ok: true,
         added,
         duplicates,
-        warnings,
+        warnings: openingEUR
+          ? [
+              ...warnings,
+              `Le relevé du Livret A ne remonte pas à son ouverture : ${formatEUR(openingEUR)} de solde antérieur sont gardés comme solde de départ.`,
+            ]
+          : warnings,
         message:
           (added
             ? `${added} transaction${s(added)} ajoutée${s(added)} sur ${linesRead} lue${s(linesRead)}, ${duplicates} déjà connue${s(duplicates)}.`
@@ -489,157 +242,110 @@ export function usePortfolio(scope: Scope) {
             : ''),
       }
     },
-    [allTransactions, imports]
+    [commitTransactions, commitImports, commitSavings]
   )
 
-  /** Current melt value of one coin, used as the default purchase price. */
+  /**
+   * A line typed by hand is always added: two identical movements on the same
+   * day are two movements, unlike two identical lines of a re-imported file.
+   */
+  const addLine = useCallback(
+    (tx: Transaction, message: string): ImportOutcome => {
+      if (!commitTransactions((stored) => sortTransactionsDesc([tx, ...stored]))) return NOT_SAVED
+      setReady(true)
+      return { ok: true, added: 1, warnings: [], message }
+    },
+    [commitTransactions]
+  )
+
+  /** Current melt value of one coin, zero while the gold price is unknown. */
   const meltValueEUR = useCallback(
-    (coinId: string) =>
-      coinValueEUR(coinId, goldSpotUSD, rates.USD ?? 1),
+    (coinId: string) => coinValueEUR(coinId, goldSpotUSD, rates.USD),
     [goldSpotUSD, rates]
   )
 
   const addGoldEntry = useCallback(
     async (entry: GoldEntry): Promise<ImportOutcome> => {
-      // Price the purchase at the gold price of that day, unless a real
-      // amount paid was given — coins usually carry a dealer premium.
-      let meltThatDay = 0
-      try {
-        const [spot, fx] = await Promise.all([
-          fetchHistory(GOLD_SPOT_SYMBOL, entry.date),
-          fetchHistory('EURUSD=X', entry.date),
-        ])
-        const ounce = spot[0]?.close ?? 0
-        const rate = fx[0]?.close ?? rates.USD ?? 1
-        meltThatDay = coinValueEUR(entry.coinId, ounce, rate)
-      } catch {
-        meltThatDay = 0
-      }
-
-      const tx = buildGoldTransaction(entry, meltThatDay)
-      const { merged, added, duplicates } = mergeTransactions(allTransactions, [
-        tx,
-      ])
-
-      if (!saveTransactions(merged)) {
-        return {
-          ok: false,
-          warnings: [],
-          message:
-            "Impossible d'enregistrer les données (stockage du navigateur indisponible).",
+      let unitPrice = 0
+      if (!entry.totalPaidEUR) {
+        // Price the purchase at the gold price of that day, unless a real
+        // amount paid was given — coins usually carry a dealer premium.
+        try {
+          const [spot, fx] = await Promise.all([
+            fetchHistory(GOLD_SPOT_SYMBOL, entry.date),
+            fetchHistory('EURUSD=X', entry.date),
+          ])
+          unitPrice = coinValueEUR(entry.coinId, spot[0]?.close ?? 0, fx[0]?.close)
+        } catch {
+          /* handled below, with a day that has no price yet */
+        }
+        // Bought today, before the first price of the day.
+        if (!unitPrice && entry.date === localToday()) unitPrice = meltValueEUR(entry.coinId)
+        if (!unitPrice) {
+          return {
+            ok: false,
+            warnings: [],
+            message:
+              "Cours de l'or indisponible à cette date : indique le montant payé. Rien n'a été enregistré.",
+          }
         }
       }
-
-      setAllTransactions(merged)
-
-      return {
-        ok: added > 0,
-        added,
-        duplicates,
-        warnings:
-          !entry.totalPaidEUR && !meltThatDay
-            ? [
-                "Cours de l'or indisponible à cette date : saisis le montant payé pour obtenir une performance juste.",
-              ]
-            : [],
-        message: added
-          ? `${entry.quantity} pièce(s) ajoutée(s).`
-          : 'Cet achat est déjà enregistré (même date, même quantité).',
-      }
+      return addLine(
+        buildGoldTransaction(entry, unitPrice),
+        `${entry.quantity} pièce${s(entry.quantity)} ajoutée${s(entry.quantity)}.`
+      )
     },
-    [allTransactions, rates]
+    [addLine, meltValueEUR]
   )
 
   const addSavingsDeposit = useCallback(
-    (
-      date: string,
-      amountEUR: number,
-      kind: 'deposit' | 'opening' = 'deposit'
-    ): ImportOutcome => {
-      const tx = buildSavingsDeposit(date, amountEUR, kind)
-      const { merged, added } = mergeTransactions(allTransactions, [tx])
-
-      if (!saveTransactions(merged)) {
-        return {
-          ok: false,
-          warnings: [],
-          message:
-            "Impossible d'enregistrer les données (stockage du navigateur indisponible).",
-        }
-      }
-      setAllTransactions(merged)
+    (date: string, amountEUR: number, kind: 'deposit' | 'opening' = 'deposit'): ImportOutcome => {
+      const opening = kind === 'opening'
+      const outcome = addLine(
+        buildSavingsDeposit(date, amountEUR, kind),
+        opening ? 'Solde de départ enregistré.' : 'Mouvement enregistré.'
+      )
       // The opening movement now carries the balance: a typed one would
       // otherwise be read as interest on top of it.
-      if (added && kind === 'opening') {
-        clearSavings()
-        setSavings(null)
-      }
-
-      return {
-        ok: added > 0,
-        added,
-        warnings: [],
-        message: added
-          ? kind === 'opening'
-            ? 'Solde de départ enregistré.'
-            : 'Versement enregistré.'
-          : 'Ce mouvement est déjà enregistré (même date, même montant).',
-      }
+      if (outcome.ok && opening) commitSavings(null)
+      return outcome
     },
-    [allTransactions]
+    [addLine, commitSavings]
   )
 
   const addCashMovement = useCallback(
-    (date: string, amountEUR: number): ImportOutcome => {
-      const tx = buildCashMovement(date, amountEUR)
-      const { merged, added } = mergeTransactions(allTransactions, [tx])
-
-      if (!saveTransactions(merged)) {
-        return {
-          ok: false,
-          warnings: [],
-          message:
-            "Impossible d'enregistrer les données (stockage du navigateur indisponible).",
-        }
-      }
-      setAllTransactions(merged)
-
-      return {
-        ok: added > 0,
-        added,
-        warnings: [],
-        message: added
-          ? 'Mouvement enregistré.'
-          : 'Ce mouvement est déjà enregistré (même date, même montant).',
-      }
-    },
-    [allTransactions]
+    (date: string, amountEUR: number) =>
+      addLine(buildCashMovement(date, amountEUR), 'Mouvement enregistré.'),
+    [addLine]
   )
 
-  const setSavingsBalance = useCallback((balanceEUR: number) => {
-    const next = { balanceEUR, updatedAt: new Date().toISOString() }
-    if (saveSavings(next)) setSavings(next)
-  }, [])
+  const setSavingsBalance = useCallback(
+    (balanceEUR: number) => commitSavings(typeBalance(loadPortfolio().transactions, balanceEUR)),
+    [commitSavings]
+  )
 
   /** Adds the loan, or replaces the one with the same id. */
   const saveLoan = useCallback(
-    (loan: Loan): boolean => {
-      const next = loans.some((l) => l.id === loan.id)
-        ? loans.map((l) => (l.id === loan.id ? loan : l))
-        : [...loans, loan]
-      if (!saveLoans(next)) return false
-      setLoans(next)
-      return true
-    },
-    [loans]
+    (loan: Loan): boolean =>
+      commitLoans((stored) =>
+        stored.some((l) => l.id === loan.id)
+          ? stored.map((l) => (l.id === loan.id ? loan : l))
+          : [...stored, loan]
+      ),
+    [commitLoans]
   )
 
   const removeLoan = useCallback(
-    (id: string) => {
-      const next = loans.filter((l) => l.id !== id)
-      if (saveLoans(next)) setLoans(next)
+    (id: string) => void commitLoans((stored) => stored.filter((l) => l.id !== id)),
+    [commitLoans]
+  )
+
+  /** Deletes exact rows, addressed by their position in `allTransactions`. */
+  const removeTransactionsAt = useCallback(
+    (indices: number[]) => {
+      if (indices.length) commitTransactions((stored) => removeRows(stored, allTransactions, indices))
     },
-    [loans]
+    [allTransactions, commitTransactions]
   )
 
   const removeTransaction = useCallback(
@@ -647,72 +353,64 @@ export function usePortfolio(scope: Scope) {
       // Split fills of one order share an id on purpose (that is how the
       // dedup counts them), so only the first match is dropped here.
       const index = allTransactions.findIndex((t) => t.id === id)
-      if (index < 0) return
-      const merged = allTransactions.filter((_, i) => i !== index)
-      if (saveTransactions(merged)) setAllTransactions(merged)
+      if (index >= 0) removeTransactionsAt([index])
     },
-    [allTransactions]
-  )
-
-  /** Deletes exact rows, addressed by their position in `allTransactions`. */
-  const removeTransactionsAt = useCallback(
-    (indices: number[]) => {
-      const drop = new Set(indices)
-      if (!drop.size) return
-      const merged = allTransactions.filter((_, i) => !drop.has(i))
-      if (saveTransactions(merged)) setAllTransactions(merged)
-    },
-    [allTransactions]
-  )
-
-  const backupData: BackupData = useMemo(
-    () => ({ transactions: allTransactions, imports, symbols, savings, loans }),
-    [allTransactions, imports, symbols, savings, loans]
+    [allTransactions, removeTransactionsAt]
   )
 
   /**
-   * Replaces the whole portfolio (restored file, Drive sync). Nothing is kept
-   * in memory unless every part was written to storage.
+   * Ties a line to the listing the user names, once Yahoo has quoted it; an
+   * empty symbol hands the choice back to the lookup.
    */
-  const applyData = useCallback((next: BackupData): boolean => {
-    let written =
-      saveTransactions(next.transactions) &&
-      saveImports(next.imports) &&
-      saveSymbols(next.symbols) &&
-      saveLoans(next.loans)
-    if (written && next.savings) written = saveSavings(next.savings)
-    else if (written) clearSavings()
-    if (!written) return false
+  const setLineSymbol = useCallback(
+    async (key: string, symbol: string): Promise<string | null> => {
+      if (!symbol) {
+        commitSymbols(({ [key]: _dropped, ...rest }) => rest)
+        return null
+      }
+      try {
+        const info = await fetchInstrument(symbol)
+        if (!info.price) return `Yahoo Finance ne donne pas de cours pour ${symbol}.`
+        const chosen: SymbolInfo = {
+          isin: key,
+          symbol: info.symbol,
+          currency: info.currency,
+          name: info.name,
+          manual: true,
+        }
+        commitSymbols((stored) => ({ ...stored, [key]: chosen }))
+        return null
+      } catch {
+        return `Yahoo Finance ne connaît pas « ${symbol} », ou ne répond pas pour le moment.`
+      }
+    },
+    [commitSymbols]
+  )
 
-    setAllTransactions(next.transactions)
-    setImports(next.imports)
-    setSymbols(next.symbols)
-    setSavings(next.savings)
-    setLoans(next.loans)
-    setReady(true)
-    return true
-  }, [])
+  // --- Backup and sync
 
-  const drive = useDriveSync(backupData, applyData, ready)
+  const { replaceAll } = store
+  const applyData = useCallback(
+    (next: BackupData): boolean => {
+      if (!replaceAll(next)) return false
+      setReady(true)
+      return true
+    },
+    [replaceAll]
+  )
+
+  const drive = useDriveSync(data, applyData, ready)
 
   /** Everything stored, as a file-ready backup. */
-  const exportBackup = useCallback((): Backup => createBackup(backupData), [backupData])
+  const exportBackup = useCallback((): Backup => createBackup(loadPortfolio()), [])
 
   /** Merge adds what this device lacks; replace mirrors the file exactly. */
   const restoreBackup = useCallback(
     (backup: Backup, mode: 'merge' | 'replace'): ImportOutcome => {
-      const merge = mode === 'merge' ? mergeBackup(backupData, backup.data) : null
+      const merge = mode === 'merge' ? mergeBackup(loadPortfolio(), backup.data) : null
       const next = merge ? merge.data : backup.data
-      if (!applyData(next)) {
-        return {
-          ok: false,
-          warnings: [],
-          message:
-            "Impossible d'enregistrer les données (stockage du navigateur indisponible).",
-        }
-      }
+      if (!applyData(next)) return NOT_SAVED
 
-      const s = (n: number) => (n > 1 ? 's' : '')
       if (!merge) {
         const n = next.transactions.length
         const l = next.loans.length
@@ -731,7 +429,7 @@ export function usePortfolio(scope: Scope) {
         message: `Fusion terminée : ${a} ligne${s(a)} ajoutée${s(a)}, ${k} déjà présente${s(k)}, ${l} emprunt${s(l)} ajouté${s(l)}.`,
       }
     },
-    [backupData, applyData]
+    [applyData]
   )
 
   const { forgetBase } = drive
@@ -739,23 +437,41 @@ export function usePortfolio(scope: Scope) {
     // The Drive copy is not wiped with this device: without a base, the next
     // sync brings it back in full instead of reading the reset as deletions.
     forgetBase()
+    replaceAll({ transactions: [], imports: [], symbols: {}, savings: null, loans: [] })
     clearAllData()
-    setImports([])
-    setSymbols({})
-    setSavings(null)
-    setLoans([])
-    setAllTransactions([])
+    reset()
     setReady(false)
     seedFromBundledCsv()
-  }, [seedFromBundledCsv, forgetBase])
+  }, [replaceAll, reset, seedFromBundledCsv, forgetBase])
+
+  // --- State of the prices
+
+  const listed = allPositions.filter((p) => !SAVINGS_KINDS.includes(p.account))
+  const quotedAt = new Map(market.quotes.map((q) => [q.symbol, q.at]))
+  const prices = {
+    /** Last successful reading, empty if there never was one. */
+    at: market.at,
+    loading,
+    error,
+    refresh,
+    /** Nothing to show yet: the very first prices are on their way. */
+    pending: !settled && !market.at && allTransactions.some((t) => !SAVINGS_KINDS.includes(t.account)),
+    /** Left out of the totals. */
+    unpriced: listed.filter((p) => !p.priced),
+    /** Valued at an older price, for want of a fresh one. */
+    outdated: listed.flatMap((p) => {
+      const at = quotedAt.get(p.ticker)
+      return p.priced && at && at < market.at ? [{ position: p, at }] : []
+    }),
+  }
 
   return {
     allTransactions,
     transactions,
+    wealthTransactions,
     positions,
     allPositions,
     summary,
-    quotes,
     history,
     spHistory,
     ndxHistory,
@@ -765,9 +481,7 @@ export function usePortfolio(scope: Scope) {
     imports,
     accountsPresent,
     unresolvedIsins,
-    loading,
-    error,
-    reload: () => loadMarketData(allTransactions),
+    prices,
     importFiles,
     addGoldEntry,
     addSavingsDeposit,
@@ -780,6 +494,7 @@ export function usePortfolio(scope: Scope) {
     removeLoan,
     removeTransaction,
     removeTransactionsAt,
+    setLineSymbol,
     meltValueEUR,
     goldSpotUSD,
     exportBackup,
@@ -788,3 +503,5 @@ export function usePortfolio(scope: Scope) {
     resetData,
   }
 }
+
+export type PriceState = ReturnType<typeof usePortfolio>['prices']

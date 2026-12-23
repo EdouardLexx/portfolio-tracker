@@ -20,6 +20,9 @@ interface WealthProjectionProps {
   currentValue: number
 }
 
+/** Used when the history gives no return of its own. */
+const DEFAULT_RATE = 0.04
+
 const SERIES_LABELS: Record<string, string> = {
   central: 'Projection',
   bandLow: 'Fourchette',
@@ -38,10 +41,11 @@ export function WealthProjection({
 
   const [rateOverride, setRateOverride] = useState<number | null>(null)
 
-  const rate = rateOverride ?? stats?.annualReturn ?? 0
+  const own = stats?.pace?.annualReturn ?? null
+  const rate = rateOverride ?? own ?? DEFAULT_RATE
   const data = useMemo(() => {
-    if (!stats) return []
-    return project(stats.currentValue, stats.contributedPerYear, rate).map(
+    if (!stats?.pace) return []
+    return project(stats.currentValue, stats.pace.contributedPerYear, rate).map(
       (p) => ({
         ...p,
         // Recharts stacks an area from a [low, high] pair, which draws the
@@ -51,13 +55,31 @@ export function WealthProjection({
     )
   }, [stats, rate])
 
-  if (!stats || !data.length) return null
+  if (!stats) return null
+
+  const { pace } = stats
+  if (!pace) {
+    const gain = stats.gain
+    return (
+      <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
+        <h3 className="text-lg font-semibold mb-2">Rythme et projection</h3>
+        <p className="text-sm text-gray-600 dark:text-gray-400">
+          Depuis le {new Date(stats.firstDate).toLocaleDateString('fr-FR')} : {formatEUR(stats.contributedTotal)}{' '}
+          apportés, {gain >= 0 ? '+' : ''}
+          {formatEUR(gain)} de gain.
+        </p>
+        <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
+          La projection à dix ans apparaîtra après un an d'historique. Avant, prolonger quelques
+          mois donnerait des chiffres sans aucun sens.
+        </p>
+      </div>
+    )
+  }
 
   const last = data[data.length - 1]
   const inTen = last.central
   const fromReturns = inTen - last.contributed
 
-  const tooShort = stats.years < 1
   const presets = [0.02, 0.04, 0.06, 0.08]
 
   return (
@@ -76,7 +98,7 @@ export function WealthProjection({
             Patrimoine gagné par an
           </p>
           <p className="text-xl font-bold text-gray-900 dark:text-gray-100">
-            {formatEUR(stats.growthPerYear)}
+            {formatEUR(pace.growthPerYear)}
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             apports et gains confondus
@@ -87,7 +109,7 @@ export function WealthProjection({
             Dont apports
           </p>
           <p className="text-xl font-bold text-gray-900 dark:text-gray-100">
-            {formatEUR(stats.contributedPerYear)}
+            {formatEUR(pace.contributedPerYear)}
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             ce que tu mets de ta poche, par an
@@ -99,14 +121,12 @@ export function WealthProjection({
           </p>
           <p
             className={`text-xl font-bold ${
-              (stats.annualReturn ?? 0) >= 0
+              (own ?? 0) >= 0
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : 'text-red-500 dark:text-red-400'
             }`}
           >
-            {stats.annualReturn == null
-              ? '—'
-              : `${formatNumber(stats.annualReturn * 100)} %`}
+            {own == null ? '—' : `${formatNumber(own * 100)} %`}
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
             pondéré par la date de chaque versement
@@ -114,33 +134,28 @@ export function WealthProjection({
         </div>
       </div>
 
-      {tooShort && (
-        <p className="text-sm text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950 rounded-lg px-4 py-3 mb-4">
-          Moins d'un an d'historique : ces moyennes reposent sur trop peu de
-          recul pour projeter quoi que ce soit de sérieux.
-        </p>
-      )}
-
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <span className="text-sm text-gray-500 dark:text-gray-400">
           Rendement retenu :
         </span>
-        <button
-          onClick={() => setRateOverride(null)}
-          className={`px-3 py-1 text-sm rounded-lg transition-colors ${
-            rateOverride === null
-              ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
-              : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
-          }`}
-        >
-          Le tien ({formatNumber((stats.annualReturn ?? 0) * 100, 1)} %)
-        </button>
+        {own != null && (
+          <button
+            onClick={() => setRateOverride(null)}
+            className={`px-3 py-1 text-sm rounded-lg transition-colors ${
+              rateOverride === null
+                ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
+                : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
+            }`}
+          >
+            Le tien ({formatNumber(own * 100, 1)} %)
+          </button>
+        )}
         {presets.map((r) => (
           <button
             key={r}
             onClick={() => setRateOverride(r)}
             className={`px-3 py-1 text-sm rounded-lg transition-colors ${
-              rateOverride === r
+              (rateOverride ?? (own == null ? DEFAULT_RATE : null)) === r
                 ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
                 : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
             }`}

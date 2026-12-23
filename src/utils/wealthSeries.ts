@@ -1,6 +1,8 @@
-import type { HistoricalPrice, Transaction, SymbolInfo } from '../types'
+import type { Transaction } from '../types'
 import { SAVINGS_KINDS } from '../types'
 import { toLocalISODate } from './dates'
+import { tickerOf } from './symbols'
+import { createValuer, type MarketHistory } from './valuation'
 
 export interface WealthPoint {
   date: string
@@ -13,35 +15,19 @@ export type Period = 'YTD' | '1Y' | '5Y' | 'ALL'
 /**
  * Daily value of everything held: priced holdings at each close, converted to
  * euros at that day's rate, plus the money sitting in savings and cash.
+ * Transactions come in today's shares (`applySplits`).
  */
 export function buildWealthSeries(
   transactions: Transaction[],
-  history: Record<string, HistoricalPrice[]>,
-  fxHistory: Record<string, HistoricalPrice[]>,
-  rates: Record<string, number>,
-  symbols: Record<string, SymbolInfo>
+  { history, fxHistory, rates, symbols }: MarketHistory
 ): WealthPoint[] {
   if (!transactions.length) return []
-
-  const tickerOf = (tx: Transaction) => tx.symbol ?? symbols[tx.isin]?.symbol
-  const priced = new Set(
-    Object.entries(history)
-      .filter(([, h]) => h.length > 0)
-      .map(([ticker]) => ticker)
-  )
-
-  const currencyByTicker = new Map<string, string>()
-  for (const info of Object.values(symbols)) {
-    currencyByTicker.set(info.symbol, info.currency || 'EUR')
-  }
-  for (const tx of transactions) {
-    if (tx.symbol) currencyByTicker.set(tx.symbol, 'EUR')
-  }
+  const valuer = createValuer({ history, fxHistory, rates, symbols })
 
   // Savings and cash have no market price: they are simply money held, and
   // their balance moves only when a deposit or interest lands.
   const moneyByDate = new Map<string, number>()
-  const sharesByDate = new Map<string, { ticker: string; qty: number }[]>()
+  const sharesByDate = new Map<string, Map<string, number>>()
 
   for (const tx of transactions) {
     if (SAVINGS_KINDS.includes(tx.account)) {
@@ -49,60 +35,34 @@ export function buildWealthSeries(
       moneyByDate.set(tx.date, (moneyByDate.get(tx.date) ?? 0) + delta)
       continue
     }
-    const ticker = tickerOf(tx)
-    if (!ticker || !priced.has(ticker)) continue
-    if (!sharesByDate.has(tx.date)) sharesByDate.set(tx.date, [])
-    sharesByDate.get(tx.date)!.push({ ticker, qty: tx.quantity })
-  }
-
-  const priceMap = new Map<string, Map<string, number>>()
-  for (const [ticker, h] of Object.entries(history)) {
-    priceMap.set(ticker, new Map(h.map((d) => [d.date, d.close])))
-  }
-  const fxMap = new Map<string, Map<string, number>>()
-  for (const [currency, h] of Object.entries(fxHistory)) {
-    fxMap.set(currency, new Map(h.map((d) => [d.date, d.close])))
+    const ticker = tickerOf(tx, symbols)
+    if (!ticker || !valuer.isPriced(ticker)) continue
+    // Netted over the day: a sale listed before its purchase must not be lost.
+    const day = sharesByDate.get(tx.date) ?? new Map<string, number>()
+    day.set(ticker, (day.get(ticker) ?? 0) + tx.quantity)
+    sharesByDate.set(tx.date, day)
   }
 
   const dates = new Set<string>()
   Object.values(history).forEach((h) => h.forEach((d) => dates.add(d.date)))
   transactions.forEach((t) => dates.add(t.date))
-  const sorted = [...dates].sort()
 
   const firstDate = transactions.map((t) => t.date).sort()[0]
-
-  const holdings: Record<string, number> = {}
-  const lastPrice: Record<string, number> = {}
-  const lastFx: Record<string, number> = {}
+  const holdings = new Map<string, number>()
   let money = 0
-
   const series: WealthPoint[] = []
 
-  for (const date of sorted) {
+  for (const date of [...dates].sort()) {
     if (date < firstDate) continue
 
     money += moneyByDate.get(date) ?? 0
-    for (const s of sharesByDate.get(date) ?? []) {
-      holdings[s.ticker] = Math.max(0, (holdings[s.ticker] || 0) + s.qty)
+    for (const [ticker, shares] of sharesByDate.get(date) ?? []) {
+      holdings.set(ticker, Math.max(0, (holdings.get(ticker) ?? 0) + shares))
     }
 
     let invested = 0
-    for (const [ticker, qty] of Object.entries(holdings)) {
-      const price = priceMap.get(ticker)?.get(date) ?? lastPrice[ticker]
-      if (price == null) continue
-      lastPrice[ticker] = price
-
-      const currency = currencyByTicker.get(ticker) ?? 'EUR'
-      let fx = 1
-      if (currency !== 'EUR') {
-        fx =
-          fxMap.get(currency)?.get(date) ??
-          lastFx[currency] ??
-          rates[currency] ??
-          1
-        lastFx[currency] = fx
-      }
-      invested += (qty * price) / fx
+    for (const [ticker, shares] of holdings) {
+      invested += shares * (valuer.priceEUR(ticker, date) ?? 0)
     }
 
     series.push({

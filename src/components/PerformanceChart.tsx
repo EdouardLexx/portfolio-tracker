@@ -31,8 +31,8 @@ interface PerformanceChartProps {
 
 const SERIES_LABELS: Record<string, string> = {
   portfolio: 'Portefeuille',
-  sp500: 'S&P 500',
-  nasdaq100: 'Nasdaq 100',
+  sp500: 'S&P 500 (en €)',
+  nasdaq100: 'Nasdaq 100 (en €)',
 }
 
 export function PerformanceChart({
@@ -65,14 +65,14 @@ export function PerformanceChart({
 
   return (
     <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h3 className="text-lg font-semibold">Performance</h3>
         <div className="flex gap-1">
           {periods.map((p) => (
             <button
               key={p}
               onClick={() => setPeriod(p)}
-              className={`px-3 py-1 text-sm rounded-lg transition-colors ${
+              className={`px-3 py-1 text-sm whitespace-nowrap rounded-lg transition-colors ${
                 period === p
                   ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
                   : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
@@ -97,8 +97,8 @@ export function PerformanceChart({
           return (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-2 text-sm">
               {chip('Portefeuille (TWR)', last.portfolio, 'text-blue-600 dark:text-blue-400')}
-              {chip('S&P 500', last.sp500, 'text-amber-600 dark:text-amber-400')}
-              {chip('Nasdaq 100', last.nasdaq100, 'text-violet-600 dark:text-violet-400')}
+              {chip(SERIES_LABELS.sp500, last.sp500, 'text-amber-600 dark:text-amber-400')}
+              {chip(SERIES_LABELS.nasdaq100, last.nasdaq100, 'text-violet-600 dark:text-violet-400')}
             </div>
           )
         })()}
@@ -163,6 +163,10 @@ export function PerformanceChart({
           />
         </LineChart>
       </ResponsiveContainer>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
+        Indices convertis en euros au taux de chaque jour, hors dividendes. Tes versements ne
+        comptent pas comme un gain ; tes frais, si.
+      </p>
     </div>
   )
 }

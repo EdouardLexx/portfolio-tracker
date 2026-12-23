@@ -1,5 +1,5 @@
 import type { Transaction, StockQuote, HistoricalPrice } from '../types'
-import { COIN_SPECS, TROY_OUNCE_GRAMS } from '../types'
+import { COIN_SPECS, MANUAL_SOURCE, TROY_OUNCE_GRAMS } from '../types'
 import { makeTransactionId } from './shared'
 
 /** Yahoo quotes gold as COMEX futures in USD per troy ounce. */
@@ -9,11 +9,14 @@ export function coinSpec(coinId: string) {
   return COIN_SPECS.find((c) => c.id === coinId) ?? COIN_SPECS[0]
 }
 
-/** Melt value of one coin, from an ounce price and the EUR rate of that day. */
+/**
+ * Melt value of one coin, from an ounce price and the EUR rate of that day.
+ * Zero when either is unknown: a missing rate is not one dollar for one euro.
+ */
 export function coinValueEUR(
   coinId: string,
   ouncePriceUSD: number,
-  eurUsdRate: number
+  eurUsdRate: number | undefined
 ): number {
   if (!ouncePriceUSD || !eurUsdRate) return 0
   const spec = coinSpec(coinId)
@@ -66,7 +69,7 @@ export function buildGoldTransaction(
     fxFeesEUR: 0,
     feesEUR: 0,
     orderRef: `${entry.coinId}-${entry.date}-${entry.quantity}`,
-    source: 'Saisie manuelle',
+    source: MANUAL_SOURCE,
   }
 }
 
@@ -77,7 +80,7 @@ export function buildGoldTransaction(
 export function goldQuotes(
   coinIds: string[],
   ouncePriceUSD: number,
-  eurUsdRate: number
+  eurUsdRate: number | undefined
 ): StockQuote[] {
   return coinIds.map((coinId) => {
     const spec = coinSpec(coinId)
@@ -98,14 +101,14 @@ export function goldHistory(
   coinId: string,
   spotHistory: HistoricalPrice[],
   fxHistory: HistoricalPrice[],
-  fallbackRate: number
+  fallbackRate: number | undefined
 ): HistoricalPrice[] {
   const rateByDate = new Map(fxHistory.map((d) => [d.date, d.close]))
   let lastRate = fallbackRate
 
-  return spotHistory.map((d) => {
+  return spotHistory.flatMap((d) => {
     lastRate = rateByDate.get(d.date) ?? lastRate
     const value = coinValueEUR(coinId, d.close, lastRate)
-    return { date: d.date, close: value, adjClose: value }
+    return value ? [{ date: d.date, close: value, adjClose: value }] : []
   })
 }

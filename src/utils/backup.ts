@@ -2,6 +2,8 @@ import type { ImportRecord, Loan, SymbolInfo, Transaction } from '../types'
 import { ACCOUNTS, LOAN_KINDS } from '../types'
 import type { SavingsBalance } from '../parsers/savingsManual'
 import { mergeTransactions, sortTransactionsDesc } from '../parsers/shared'
+import { mergeSymbols } from './symbols'
+import { upgradeSymbols, upgradeTransactions } from './upgrade'
 
 /**
  * Everything the portfolio is made of, as saved to a file. Preferences
@@ -24,10 +26,18 @@ export interface Backup {
 }
 
 const BACKUP_APP = 'portfolio-tracker'
-const BACKUP_VERSION = 1
+/**
+ * 2: lines of an ordinary Boursorama account, which older versions do not
+ * know. A portfolio without any is still written as 1, so that a device not
+ * yet updated can go on reading it.
+ */
+const BACKUP_VERSION = 2
+
+const versionOf = (data: BackupData) =>
+  data.transactions.some((t) => t.account === 'boursorama') ? 2 : 1
 
 export function createBackup(data: BackupData, now = new Date()): Backup {
-  return { app: BACKUP_APP, version: BACKUP_VERSION, exportedAt: now.toISOString(), data }
+  return { app: BACKUP_APP, version: versionOf(data), exportedAt: now.toISOString(), data }
 }
 
 // ---------------------------------------------------------------------------
@@ -100,7 +110,12 @@ function isSymbolInfo(v: unknown): v is SymbolInfo {
 }
 
 function isSavingsBalance(v: unknown): v is SavingsBalance {
-  return isObject(v) && isNumber(v.balanceEUR) && isString(v.updatedAt)
+  return (
+    isObject(v) &&
+    isNumber(v.balanceEUR) &&
+    isString(v.updatedAt) &&
+    (v.includedEUR === undefined || isNumber(v.includedEUR))
+  )
 }
 
 /**
@@ -150,9 +165,9 @@ export function parseBackup(text: string): { backup: Backup } | { error: string 
       version: raw.version as number,
       exportedAt: isString(raw.exportedAt) ? raw.exportedAt : '',
       data: {
-        transactions: sortTransactionsDesc(transactions),
+        transactions: sortTransactionsDesc(upgradeTransactions(transactions)),
         imports,
-        symbols: symbols as Record<string, SymbolInfo>,
+        symbols: upgradeSymbols(symbols as Record<string, SymbolInfo>),
         savings,
         loans,
       },
@@ -193,7 +208,7 @@ export function mergeBackup(current: BackupData, incoming: BackupData): MergeRes
         ...current.imports,
         ...incoming.imports.filter((r) => !importIds.has(r.id)),
       ].sort((a, b) => b.importedAt.localeCompare(a.importedAt)),
-      symbols: { ...incoming.symbols, ...current.symbols },
+      symbols: mergeSymbols(incoming.symbols, current.symbols),
       savings: current.savings ?? incoming.savings,
       loans: [...current.loans, ...newLoans],
     },

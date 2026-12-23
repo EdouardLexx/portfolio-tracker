@@ -1,6 +1,7 @@
 import Papa from 'papaparse'
 import type { Transaction, ParseResult } from '../types'
 import { SAVINGS_SYMBOL } from '../types'
+import { formatEUR } from '../utils/formatters'
 import { parseFrenchNumber, makeTransactionId } from './shared'
 
 /**
@@ -58,20 +59,37 @@ export function parseBoursoramaAccountCsv(
   })
   const rows = (parsed.data as string[][]).slice(1)
 
-  const usable = rows.filter(
+  const readable = rows.filter(
     (r) => r.length > COL.balance && /^\d{4}-\d{2}-\d{2}$/.test(r[COL.date])
   )
-  if (!usable.length) {
+  if (!readable.length) {
     return {
       transactions: [],
       warnings: [`${fileName} : aucune opération lisible.`],
     }
   }
 
-  const accounts = [...new Set(usable.map((r) => r[COL.accountLabel]))]
-  if (accounts.length > 1) {
+  // Any Boursorama account exports in this format: only the Livret A belongs
+  // here, or a current account would be added up as savings.
+  const labels = [...new Set(readable.map((r) => r[COL.accountLabel]))]
+  const livret = readable.filter((r) => /livret\s*a\b/i.test(r[COL.accountLabel] ?? ''))
+  const paysInterest = readable.some((r) => isInterestRow(r[COL.label] ?? '', r[COL.category] ?? ''))
+  if (!livret.length && (labels.length > 1 || !paysInterest)) {
+    return {
+      transactions: [],
+      warnings: [
+        `${fileName} : relevé de « ${labels.join(' », « ')} », pas d'un Livret A. Rien n'a été importé.`,
+      ],
+    }
+  }
+  const usable = livret.length ? livret : readable
+  if (usable.length < readable.length) {
     warnings.push(
-      `${fileName} : le fichier mélange ${accounts.length} comptes (${accounts.join(', ')}) ; tout est rattaché au Livret A.`
+      `${fileName} : seules les opérations du Livret A sont importées ; les ${readable.length - usable.length} lignes des autres comptes sont ignorées.`
+    )
+  } else if (!livret.length) {
+    warnings.push(
+      `${fileName} : compte « ${labels[0]} » pris pour un Livret A, puisqu'il verse des intérêts.`
     )
   }
 
@@ -136,7 +154,7 @@ export function parseBoursoramaAccountCsv(
   const stated = parseFrenchNumber(usable[0][COL.balance])
   if (stated && Math.abs(stated - computed) > 1) {
     warnings.push(
-      `${fileName} : le solde calculé depuis les opérations (${computed.toFixed(2)} €) diffère de la colonne « Solde » du fichier (${stated.toFixed(2)} €). Les opérations font foi ; vérifie auprès de ta banque si l'écart te surprend.`
+      `${fileName} : le solde calculé depuis les opérations (${formatEUR(computed)}) diffère de la colonne « Solde » du fichier (${formatEUR(stated)}). Les opérations font foi ; vérifie auprès de ta banque si l'écart te surprend.`
     )
   }
 

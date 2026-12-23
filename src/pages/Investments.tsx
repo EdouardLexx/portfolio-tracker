@@ -67,14 +67,14 @@ export function InvestmentsPage({
               : 'text-red-500 dark:text-red-400'
           }
           subtitle={
-            summary.cagrPercent == null
-              ? `depuis le ${summary.firstDate}`
-              : 'CAGR (rendement annualisé)'
+            summary.annualPercent == null
+              ? `depuis le ${new Date(summary.firstDate).toLocaleDateString('fr-FR')}`
+              : 'par an en moyenne'
           }
           subtitleValue={
-            summary.cagrPercent == null
+            summary.annualPercent == null
               ? undefined
-              : `${formatNumber(summary.cagrPercent)}%`
+              : `${formatNumber(summary.annualPercent)}%`
           }
           subtitleColor="text-gray-500 dark:text-gray-400"
         />
@@ -102,15 +102,23 @@ export function InvestmentsPage({
         />
       )}
 
-      <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
-        <AllocationChart positions={positions} wide onSelect={setDetail} />
-      </div>
-
-      <PositionsTable
-        positions={positions}
-        showAccount={scope === 'all'}
-        onSelect={setDetail}
-      />
+      {positions.length ? (
+        <>
+          <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
+            <AllocationChart positions={positions} onSelect={setDetail} />
+          </div>
+          <PositionsTable
+            positions={positions}
+            showAccount={scope === 'all'}
+            onSelect={setDetail}
+          />
+        </>
+      ) : (
+        <p className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm text-sm text-gray-600 dark:text-gray-400">
+          Plus aucun titre détenu ici : tout a été vendu. Les chiffres ci-dessus sont ce que ces
+          placements t'ont rapporté.
+        </p>
+      )}
       {detail && (
         <InstrumentDetail
           symbol={detail.ticker}
@@ -140,7 +148,7 @@ export function InvestmentsPage({
         symbols={symbols}
       />
 
-      <PerformanceDistribution positions={positions} />
+      {positions.some((p) => p.priced) && <PerformanceDistribution positions={positions} />}
 
       <FeesCard summary={summary} positions={positions} />
     </div>

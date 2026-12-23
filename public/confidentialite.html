@@ -34,9 +34,12 @@
     <p>
       Pour afficher les cours, l'application envoie les codes des titres
       (par exemple « AAPL » ou un ISIN) à un relais qui interroge Yahoo Finance.
-      Le relais ne reçoit ni montant, ni quantité, ni portefeuille, et ne
-      conserve rien ; son hébergeur (Vercel) peut, comme tout serveur web,
-      journaliser l'adresse IP et l'heure des requêtes.
+      Si Yahoo ne connaît pas un ISIN, le nom du titre est envoyé à son tour
+      pour le retrouver. Le relais ne reçoit ni montant, ni quantité, ni date
+      d'achat. Il garde les cours en mémoire quelques minutes et compte les
+      requêtes de chaque adresse IP pendant cinq minutes, contre les abus ;
+      rien n'est enregistré. Son hébergeur (Vercel) peut, comme tout serveur
+      web, journaliser l'adresse IP, l'heure et l'adresse des requêtes.
     </p>
 
     <h2>Synchronisation Google Drive (facultative)</h2>

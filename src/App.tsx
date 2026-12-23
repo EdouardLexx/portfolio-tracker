@@ -12,15 +12,17 @@ import { LoansPage } from './pages/Loans'
 import { formatSyncTime } from './utils/dates'
 import { DriveIcon } from './components/DriveIcon'
 import { SyncPrompt } from './components/SyncPrompt'
+import { PriceNotice, PriceTime } from './components/PriceStatus'
 
 // AGPL §13: a modified version offered to users must point to its own source.
 const SOURCE_URL = 'https://github.com/EdouardLexx/portfolio-tracker'
 
 type Tab = 'wealth' | 'investments' | 'gold' | 'savings' | 'loans' | 'data'
 
-const TABS: { id: Tab; label: string; icon: string }[] = [
+/** `short` is for the bar at the bottom of a phone, six across. */
+const TABS: { id: Tab; label: string; short?: string; icon: string }[] = [
   { id: 'wealth', label: 'Patrimoine', icon: '◈' },
-  { id: 'investments', label: 'Investissements', icon: '▤' },
+  { id: 'investments', label: 'Investissements', short: 'Invest.', icon: '▤' },
   { id: 'gold', label: 'Or', icon: '◉' },
   { id: 'savings', label: 'Épargne', icon: '▬' },
   { id: 'loans', label: 'Emprunts', icon: '⊖' },
@@ -36,6 +38,7 @@ export default function App() {
   const {
     allTransactions,
     transactions,
+    wealthTransactions,
     positions,
     allPositions,
     summary,
@@ -48,9 +51,7 @@ export default function App() {
     imports,
     accountsPresent,
     unresolvedIsins,
-    loading,
-    error,
-    reload,
+    prices,
     importFiles,
     addGoldEntry,
     addSavingsDeposit,
@@ -63,6 +64,7 @@ export default function App() {
     removeLoan,
     removeTransaction,
     removeTransactionsAt,
+    setLineSymbol,
     meltValueEUR,
     goldSpotUSD,
     exportBackup,
@@ -70,19 +72,6 @@ export default function App() {
     drive,
     resetData,
   } = usePortfolio(scope)
-
-  if (loading && !allTransactions.length) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950">
-        <div className="text-center">
-          <div className="w-10 h-10 border-3 border-gray-200 dark:border-gray-700 border-t-blue-500 rounded-full animate-spin mx-auto mb-4" />
-          <p className="text-gray-500 dark:text-gray-400">
-            Chargement du portefeuille...
-          </p>
-        </div>
-      </div>
-    )
-  }
 
   // Only offer scopes that actually hold something, plus the combined view.
   const scopes: { id: Scope; label: string; color?: string }[] = [
@@ -117,11 +106,21 @@ export default function App() {
         ? 'text-amber-700 dark:text-amber-400'
         : 'text-gray-600 dark:text-gray-400'
 
+  const loadingPage = (
+    <div className="py-24 text-center">
+      <div className="w-10 h-10 border-3 border-gray-200 dark:border-gray-700 border-t-blue-500 rounded-full animate-spin mx-auto mb-4" />
+      <p className="text-gray-500 dark:text-gray-400">Lecture des cours…</p>
+    </div>
+  )
+
   function renderTab() {
+    // Without a single price yet, a total would only show what is missing.
+    if (prices.pending && (tab === 'wealth' || tab === 'investments')) return loadingPage
+
     if (tab === 'wealth') {
       return (
         <WealthPage
-          transactions={allTransactions}
+          transactions={wealthTransactions}
           positions={allPositions}
           history={history}
           fxHistory={fxHistory}
@@ -139,7 +138,7 @@ export default function App() {
           transactions={allTransactions}
           positions={allPositions}
           goldSpotUSD={goldSpotUSD}
-          usdRate={rates.USD ?? 1}
+          usdRate={rates.USD}
           meltValueEUR={meltValueEUR}
           addGoldEntry={addGoldEntry}
           removeTransaction={removeTransaction}
@@ -175,28 +174,12 @@ export default function App() {
           unresolvedIsins={unresolvedIsins}
           importFiles={importFiles}
           removeTransactionsAt={removeTransactionsAt}
+          setLineSymbol={setLineSymbol}
           exportBackup={exportBackup}
           restoreBackup={restoreBackup}
           drive={drive}
           resetData={resetData}
         />
-      )
-    }
-
-    if (error) {
-      return (
-        <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-8 text-center shadow-sm">
-          <p className="text-red-500 dark:text-red-400 font-medium mb-2">
-            Erreur de chargement
-          </p>
-          <p className="text-gray-500 dark:text-gray-400 text-sm mb-4">{error}</p>
-          <button
-            onClick={reload}
-            className="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm hover:bg-gray-800 dark:hover:bg-gray-200"
-          >
-            Réessayer
-          </button>
-        </div>
       )
     }
 
@@ -238,25 +221,18 @@ export default function App() {
     )
   }
 
-  const navButton = (t: (typeof TABS)[number], compact = false) => (
+  const navButton = (t: (typeof TABS)[number]) => (
     <button
       key={t.id}
       onClick={() => setTab(t.id)}
-      className={
-        compact
-          ? `px-3 py-1.5 rounded-lg text-sm whitespace-nowrap ${
-              tab === t.id
-                ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-medium'
-                : 'text-gray-600 dark:text-gray-400'
-            }`
-          : `flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors text-left ${
-              tab === t.id
-                ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-medium'
-                : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
-            }`
-      }
+      aria-current={tab === t.id ? 'page' : undefined}
+      className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors text-left ${
+        tab === t.id
+          ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-medium'
+          : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
+      }`}
     >
-      {!compact && <span className="w-4 text-center opacity-60">{t.icon}</span>}
+      <span aria-hidden className="w-4 text-center opacity-60">{t.icon}</span>
       <span className="flex-1">{t.label}</span>
       {t.id === 'data' && unresolvedIsins.length > 0 && (
         <span className="bg-amber-100 dark:bg-amber-900 text-amber-700 dark:text-amber-300 text-xs px-1.5 py-0.5 rounded-full">
@@ -265,6 +241,9 @@ export default function App() {
       )}
     </button>
   )
+
+  const discreetLabel = discreet ? 'Afficher les montants' : 'Mode discret'
+  const themeLabel = isDark ? 'Mode clair' : 'Mode sombre'
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
@@ -308,7 +287,7 @@ export default function App() {
             <span className="w-4 text-center opacity-60">
               {discreet ? '◍' : '◌'}
             </span>
-            <span>{discreet ? 'Afficher les montants' : 'Mode discret'}</span>
+            <span>{discreetLabel}</span>
           </button>
 
           <button
@@ -318,20 +297,21 @@ export default function App() {
             <span className="w-4 text-center opacity-60">
               {isDark ? '☀' : '☾'}
             </span>
-            <span>{isDark ? 'Mode clair' : 'Mode sombre'}</span>
+            <span>{themeLabel}</span>
           </button>
         </aside>
 
         <div className="flex-1 min-w-0">
-          {/* Compact nav for narrow screens, where a sidebar would crowd out
-              the content. */}
-          <nav className="md:hidden flex items-center gap-1 overflow-x-auto bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-4 py-2">
-            {TABS.map((t) => navButton(t, true))}
+          {/* On a phone: tools on top, pages at the bottom, all in sight. */}
+          <div className="md:hidden sticky top-0 z-30 flex items-center gap-1 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 pl-4 pr-2 py-1.5">
+            <span className="mr-auto text-base font-bold text-gray-900 dark:text-gray-100">
+              Portefeuille
+            </span>
             {syncShown && (
               <button
                 onClick={drive.syncNow}
                 disabled={drive.status === 'syncing'}
-                className={`ml-auto px-2 py-1.5 disabled:opacity-60 ${syncTone}`}
+                className={`w-10 h-10 flex items-center justify-center disabled:opacity-60 ${syncTone}`}
                 title={syncLabel}
                 aria-label={syncLabel}
               >
@@ -341,35 +321,38 @@ export default function App() {
             <button
               onClick={toggleDiscreet}
               aria-pressed={discreet}
-              className={`${syncShown ? '' : 'ml-auto '}px-2 py-1.5 text-gray-500 dark:text-gray-400`}
-              title={discreet ? 'Afficher les montants' : 'Mode discret'}
+              className="w-10 h-10 text-lg text-gray-600 dark:text-gray-300"
+              title={discreetLabel}
+              aria-label={discreetLabel}
             >
               {discreet ? '◍' : '◌'}
             </button>
             <button
               onClick={toggle}
-              className="px-2 py-1.5 text-gray-500 dark:text-gray-400"
-              title={isDark ? 'Mode clair' : 'Mode sombre'}
+              className="w-10 h-10 text-lg text-gray-600 dark:text-gray-300"
+              title={themeLabel}
+              aria-label={themeLabel}
             >
               {isDark ? '☀' : '☾'}
             </button>
-          </nav>
+          </div>
 
-          <div className="max-w-[1500px] mx-auto px-6 py-8">
+          <div className="max-w-[1500px] mx-auto px-4 sm:px-6 pt-6 md:pt-8 pb-28 md:pb-8">
             <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
               <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
                 {TABS.find((t) => t.id === tab)?.label}
               </h2>
+              {allTransactions.length > 0 && <PriceTime prices={prices} />}
 
               {/* The account filter only makes sense where several accounts
                   are shown side by side. */}
               {tab === 'investments' && (
-                <div className="flex gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-1">
+                <div className="flex flex-wrap gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-1 w-full xl:w-auto">
                   {scopes.map((s) => (
                     <button
                       key={s.id}
                       onClick={() => setScope(s.id)}
-                      className={`px-3 py-1.5 text-sm rounded-md transition-colors flex items-center gap-2 ${
+                      className={`px-3 py-1.5 text-sm whitespace-nowrap rounded-md transition-colors flex items-center gap-2 ${
                         scope === s.id
                           ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-sm font-medium'
                           : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
@@ -388,10 +371,16 @@ export default function App() {
               )}
             </header>
 
+            {allTransactions.length > 0 && tab !== 'loans' && (
+              <PriceNotice prices={prices} onFix={() => setTab('data')} />
+            )}
+
             {renderTab()}
 
             <footer className="mt-10 pt-4 border-t border-gray-200 dark:border-gray-800 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 dark:text-gray-500">
-              <span>© 2026 EdouardLexx · logiciel libre, fourni sans garantie</span>
+              <span>
+                Version {__APP_VERSION__} · © 2026 EdouardLexx · logiciel libre, fourni sans garantie
+              </span>
               <a
                 href={SOURCE_URL}
                 target="_blank"
@@ -418,6 +407,35 @@ export default function App() {
           </div>
         </div>
       </div>
+      <nav
+        aria-label="Pages"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-6 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 pb-[env(safe-area-inset-bottom)]"
+      >
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => {
+              setTab(t.id)
+              window.scrollTo(0, 0)
+            }}
+            aria-label={t.label}
+            aria-current={tab === t.id ? 'page' : undefined}
+            className={`relative flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] leading-tight ${
+              tab === t.id
+                ? 'text-blue-700 dark:text-blue-300 font-medium'
+                : 'text-gray-600 dark:text-gray-400'
+            }`}
+          >
+            <span aria-hidden className="text-lg leading-none">
+              {t.icon}
+            </span>
+            {t.short ?? t.label}
+            {t.id === 'data' && unresolvedIsins.length > 0 && (
+              <span className="absolute top-1 right-3 w-2 h-2 rounded-full bg-amber-500" />
+            )}
+          </button>
+        ))}
+      </nav>
       {syncShown && <SyncPrompt drive={drive} />}
     </div>
   )

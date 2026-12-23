@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Transaction, Position } from '../types'
 import { COIN_SPECS, TROY_OUNCE_GRAMS } from '../types'
 import type { ImportOutcome } from '../hooks/usePortfolio'
-import { localToday } from '../utils/dates'
+import { formatDate, localToday } from '../utils/dates'
 import { parseDecimalInput } from '../utils/input'
 import {
   formatEUR,
@@ -16,7 +16,8 @@ interface GoldPageProps {
   transactions: Transaction[]
   positions: Position[]
   goldSpotUSD: number
-  usdRate: number
+  /** Undefined until the exchange rate is known. */
+  usdRate: number | undefined
   meltValueEUR: (coinId: string) => number
   addGoldEntry: (entry: {
     coinId: string
@@ -53,6 +54,8 @@ export function GoldPage({
   const melt = meltValueEUR(coinId)
   const ouncePriceEUR = usdRate ? goldSpotUSD / usdRate : 0
 
+  const euros = (value: number) => (value ? formatMoney(value, 'EUR') : '—')
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     const qty = parseDecimalInput(quantity)
@@ -65,13 +68,24 @@ export function GoldPage({
       return
     }
 
+    // An unreadable amount must not pass for an empty one, which would record
+    // the gold price of the day in its place.
+    const totalPaidEUR = paid.trim() ? parseDecimalInput(paid) : undefined
+    if (totalPaidEUR !== undefined && !(totalPaidEUR > 0)) {
+      setOutcome({
+        ok: false,
+        warnings: [],
+        message: 'Montant payé illisible : écris seulement le nombre, par exemple 450 ou 1 250,50.',
+      })
+      return
+    }
+
     setBusy(true)
     setOutcome(null)
     try {
-      const totalPaidEUR = paid
-        ? parseDecimalInput(paid) || undefined
-        : undefined
-      setOutcome(await addGoldEntry({ coinId, date, quantity: qty, totalPaidEUR }))
+      const result = await addGoldEntry({ coinId, date, quantity: qty, totalPaidEUR })
+      setOutcome(result)
+      if (!result.ok) return
       setQuantity('1')
       setPaid('')
     } finally {
@@ -90,16 +104,16 @@ export function GoldPage({
           <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-4">
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Once troy</p>
             <p className="text-xl font-bold text-gray-900 dark:text-gray-100">
-              {formatMoney(ouncePriceEUR, 'EUR')}
+              {euros(ouncePriceEUR)}
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-              {formatNumber(goldSpotUSD)} $US
+              {goldSpotUSD ? `${formatNumber(goldSpotUSD)} $US` : 'cours indisponible'}
             </p>
           </div>
           <div className="bg-gray-50 dark:bg-gray-800 rounded-lg p-4">
             <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Gramme d'or fin</p>
             <p className="text-xl font-bold text-gray-900 dark:text-gray-100">
-              {formatMoney(ouncePriceEUR / TROY_OUNCE_GRAMS, 'EUR')}
+              {euros(ouncePriceEUR / TROY_OUNCE_GRAMS)}
             </p>
           </div>
           <div className="bg-amber-50 dark:bg-amber-950 rounded-lg p-4">
@@ -107,7 +121,7 @@ export function GoldPage({
               Valeur or d'une pièce
             </p>
             <p className="text-xl font-bold text-amber-900 dark:text-amber-200">
-              {formatMoney(melt, 'EUR')}
+              {euros(melt)}
             </p>
             <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">
               {formatNumber(spec.fineGoldGrams, 3)} g d'or fin
@@ -223,7 +237,7 @@ export function GoldPage({
             >
               <p className="text-sm text-gray-500 dark:text-gray-400 mb-1">{p.name}</p>
               <p className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                {formatEUR(p.currentValueEUR)}
+                {p.priced ? formatEUR(p.currentValueEUR) : 'sans cours'}
               </p>
               <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
                 {formatQuantity(p.quantity)} pièces ·{' '}
@@ -234,7 +248,7 @@ export function GoldPage({
                 )}{' '}
                 g d'or fin
               </p>
-              <p
+              {p.priced && <p
                 className={`text-sm font-medium mt-2 ${
                   p.pnlEUR >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'
                 }`}
@@ -242,7 +256,7 @@ export function GoldPage({
                 {p.pnlEUR >= 0 ? '+' : ''}
                 {formatEUR(p.pnlEUR)} ({p.pnlEUR >= 0 ? '+' : ''}
                 {formatNumber(p.pnlPercent)}%)
-              </p>
+              </p>}
             </div>
           ))}
         </div>
@@ -284,7 +298,7 @@ export function GoldPage({
                       className="border-b border-gray-50 dark:border-gray-800 last:border-0"
                     >
                       <td className="py-2 text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                        {tx.date}
+                        {formatDate(tx.date)}
                       </td>
                       <td className="py-2 text-gray-900 dark:text-gray-100">{tx.productName}</td>
                       <td className="py-2 text-right tabular-nums">
@@ -301,7 +315,7 @@ export function GoldPage({
                           diff >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'
                         }`}
                       >
-                        {formatEUR(nowValue)}
+                        {nowValue ? formatEUR(nowValue) : '—'}
                       </td>
                       <td className="py-2 text-right">
                         {confirmId === tx.id ? (
@@ -327,6 +341,7 @@ export function GoldPage({
                             onClick={() => setConfirmId(tx.id)}
                             className="text-xs text-gray-400 dark:text-gray-500 hover:text-red-600 dark:hover:text-red-400"
                             title="Supprimer cette ligne"
+                            aria-label={`Supprimer l’achat du ${formatDate(tx.date)}`}
                           >
                             ✕
                           </button>

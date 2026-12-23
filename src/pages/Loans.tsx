@@ -19,7 +19,7 @@ import {
   type LoanInstallment,
   type LoanStatus,
 } from '../utils/loans'
-import { formatCompactEUR, formatEUR, formatNumber } from '../utils/formatters'
+import { formatCompactEUR, formatEUR, formatNumber, hiddenInput } from '../utils/formatters'
 import { localToday } from '../utils/dates'
 import { parseDecimalInput } from '../utils/input'
 import { useIsDark, chartTheme } from '../hooks/useTheme'
@@ -261,7 +261,7 @@ function LoanForm({
       <Field label="Montant emprunté (€)">
         <input
           inputMode="decimal"
-          className={inputClass}
+          className={`${inputClass} ${hiddenInput()}`}
           value={form.principal}
           onChange={(e) => set('principal', e.target.value)}
         />
@@ -338,7 +338,7 @@ function LoanForm({
       <Field label="Assurance emprunteur (€/mois)" hint="facultatif">
         <input
           inputMode="decimal"
-          className={inputClass}
+          className={`${inputClass} ${hiddenInput()}`}
           value={form.insurance}
           onChange={(e) => set('insurance', e.target.value)}
         />
@@ -346,7 +346,7 @@ function LoanForm({
       <Field label="Frais de dossier et garantie (€)" hint="facultatif, payés une fois">
         <input
           inputMode="decimal"
-          className={inputClass}
+          className={`${inputClass} ${hiddenInput()}`}
           value={form.fees}
           onChange={(e) => set('fees', e.target.value)}
         />
@@ -357,7 +357,7 @@ function LoanForm({
       >
         <input
           inputMode="decimal"
-          className={inputClass}
+          className={`${inputClass} ${hiddenInput()}`}
           value={form.bankPayment}
           onChange={(e) => set('bankPayment', e.target.value)}
         />

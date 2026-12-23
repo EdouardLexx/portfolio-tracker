@@ -31,20 +31,51 @@ async function getJson<T>(path: string, params: Record<string, string>, failure:
   } catch {
     throw new Error(SERVER_DOWN)
   }
-  if (!res.ok) throw new Error(failure)
+  if (res.status === 429) {
+    throw new Error('Trop de demandes de cours en peu de temps : réessaie dans quelques minutes.')
+  }
+  if (!res.ok) throw new Error(`${failure} pour le moment (Yahoo Finance ne répond pas).`)
   return res.json()
 }
 
+/** The server takes at most a hundred items per request. */
+const CHUNK = 50
+
+async function inChunks<T>(items: string[], fetchSome: (some: string[]) => Promise<T>): Promise<T[]> {
+  const chunks: string[][] = []
+  for (let i = 0; i < items.length; i += CHUNK) chunks.push(items.slice(i, i + CHUNK))
+  return Promise.all(chunks.map(fetchSome))
+}
+
+/** `names` are only needed, and only sent, for what the ISIN cannot find. */
 export async function resolveIsins(
   isins: string[],
   names: Record<string, string> = {}
 ): Promise<SymbolInfo[]> {
-  if (!isins.length) return []
-  return getJson(
-    'resolve',
-    { isins: isins.join(','), names: JSON.stringify(names) },
-    'Résolution des ISIN impossible'
+  const found = await inChunks(isins, (some) => {
+    const known = some.filter((isin) => names[isin]).map((isin) => [isin, names[isin]])
+    return getJson<SymbolInfo[]>(
+      'resolve',
+      {
+        isins: some.join(','),
+        ...(known.length ? { names: JSON.stringify(Object.fromEntries(known)) } : {}),
+      },
+      'Résolution des ISIN impossible'
+    )
+  })
+  return found.flat()
+}
+
+/** Coin tickers to their Yahoo listing; the answer is keyed `UNI-EUR`. */
+export async function resolveCoins(tickers: string[]): Promise<SymbolInfo[]> {
+  const found = await inChunks(tickers, (some) =>
+    getJson<SymbolInfo[]>(
+      'crypto',
+      { tickers: some.join(',') },
+      'Recherche des cryptos impossible'
+    )
   )
+  return found.flat()
 }
 
 export function fetchInstrument(symbol: string): Promise<InstrumentInfo> {
@@ -56,8 +87,14 @@ export function fetchChart(symbol: string, range: ChartRange): Promise<Instrumen
 }
 
 export async function fetchQuotes(symbols: string[]): Promise<StockQuote[]> {
-  if (!symbols.length) return []
-  return getJson('quotes', { symbols: symbols.join(',') }, 'Récupération des cours impossible')
+  const found = await inChunks(symbols, (some) =>
+    getJson<StockQuote[]>(
+      'quotes',
+      { symbols: some.join(',') },
+      'Récupération des cours impossible'
+    )
+  )
+  return found.flat()
 }
 
 export function fetchHistory(symbol: string, from?: string): Promise<HistoricalPrice[]> {

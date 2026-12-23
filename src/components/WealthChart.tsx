@@ -38,7 +38,7 @@ export function PeriodButtons({
         <button
           key={p}
           onClick={() => onChange(p)}
-          className={`px-3 py-1 text-sm rounded-lg transition-colors ${
+          className={`px-3 py-1 text-sm whitespace-nowrap rounded-lg transition-colors ${
             period === p
               ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
               : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
@@ -63,7 +63,7 @@ export function WealthChart({
   const [period, setPeriod] = useState<Period>('ALL')
 
   const series = useMemo(
-    () => buildWealthSeries(transactions, history, fxHistory, rates, symbols),
+    () => buildWealthSeries(transactions, { history, fxHistory, rates, symbols }),
     [transactions, history, fxHistory, rates, symbols]
   )
   const data = useMemo(() => {

@@ -19,3 +19,9 @@ export function formatSyncTime(iso: string | null): string {
     ? `à ${time}`
     : `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${time}`
 }
+
+/** "2025-01-31" as it is written in France: "31/01/2025". */
+export function formatDate(iso: string): string {
+  const [y, m, d] = iso.split('-')
+  return `${d}/${m}/${y}`
+}

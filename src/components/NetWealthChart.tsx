@@ -43,7 +43,7 @@ export function NetWealthChart({
   const [period, setPeriod] = useState<Period>('ALL')
 
   const series = useMemo(
-    () => buildWealthSeries(transactions, history, fxHistory, rates, symbols),
+    () => buildWealthSeries(transactions, { history, fxHistory, rates, symbols }),
     [transactions, history, fxHistory, rates, symbols]
   )
   const schedules = useMemo(

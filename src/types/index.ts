@@ -4,6 +4,7 @@ export type AccountKind =
   | 'degiro'
   | 'ledger'
   | 'traderepublic'
+  | 'boursorama'
   | 'gold'
   | 'savings'
   | 'cash'
@@ -19,6 +20,7 @@ export const ACCOUNTS: AccountMeta[] = [
   { kind: 'pea', label: 'PEA (Boursorama)', shortLabel: 'PEA', color: '#10b981' },
   { kind: 'degiro', label: 'CTO (DEGIRO)', shortLabel: 'DEGIRO', color: '#3b82f6' },
   { kind: 'traderepublic', label: 'CTO (Trade Republic)', shortLabel: 'Trade Republic', color: '#ec4899' },
+  { kind: 'boursorama', label: 'CTO (Boursorama)', shortLabel: 'CTO Boursorama', color: '#a855f7' },
   { kind: 'ledger', label: 'Crypto (Ledger)', shortLabel: 'Ledger', color: '#f59e0b' },
   { kind: 'gold', label: 'Or physique', shortLabel: 'Or', color: '#ca8a04' },
   { kind: 'savings', label: 'Livret A', shortLabel: 'Livret A', color: '#0ea5e9' },
@@ -31,6 +33,11 @@ export const SAVINGS_KINDS: AccountKind[] = ['savings', 'cash']
 /** Manually tracked savings accounts. */
 export const SAVINGS_SYMBOL = 'LIVRET-A'
 export const CASH_SYMBOL = 'CASH'
+
+/** `source` of the line holding a savings balance reached before tracking began. */
+export const OPENING_SOURCE = 'Solde de départ'
+/** `source` of every other line typed by hand. */
+export const MANUAL_SOURCE = 'Saisie manuelle'
 
 export const TROY_OUNCE_GRAMS = 31.1034768
 
@@ -64,7 +71,7 @@ export const COIN_SPECS: CoinSpec[] = [
 ]
 
 /**
- * One executed buy, normalised across sources. Amounts in EUR are the real
+ * One executed buy or sale, normalised across sources. Amounts in EUR are the real
  * historical figures from the broker document; `price`/`grossLocal` stay in
  * the instrument's own currency.
  */
@@ -127,18 +134,26 @@ export interface Position {
   pnlPercent: number
   weight: number
   firstBuyDate: string
-  cagrPercent: number | null
+  /** Yearly return weighted by the date of each buy and sale; null under a year. */
+  annualPercent: number | null
   feesEUR: number
   brokerFeesEUR: number
   fxFeesEUR: number
   orderCount: number
+  /**
+   * False when no price (or no exchange rate) is known. Such a line has no
+   * value and no gain to show: it is left out of every total, cost included,
+   * rather than counted as worth nothing.
+   */
   priced: boolean
 }
 
 export interface PortfolioSummary {
   totalValueEUR: number
-  /** Cost of what is still held. */
+  /** Cost of what is still held, lines without a price left out. */
   totalCostEUR: number
+  /** Cost of the lines left out of the totals for want of a price. */
+  unpricedCostEUR: number
   /** Net proceeds of sales minus the average cost of what was sold. */
   realizedPnlEUR: number
   totalFeesEUR: number
@@ -148,7 +163,8 @@ export interface PortfolioSummary {
   orderCount: number
   totalPnlEUR: number
   totalPnlPercent: number
-  cagrPercent: number | null
+  /** Yearly return weighted by the date of each buy and sale; null under a year. */
+  annualPercent: number | null
   firstDate: string
 }
 
@@ -242,27 +258,44 @@ export interface InstrumentChart {
   points: { t: number; close: number }[]
 }
 
+/** Closes are adjusted for every later split; see `src/utils/splits.ts`. */
 export interface HistoricalPrice {
   date: string
   close: number
   adjClose: number
+  /** New shares for one old one, on the first session a split applies to. */
+  split?: number
 }
 
-/** ISIN → Yahoo symbol, resolved once then cached. */
+/** A share split: `ratio` new shares for one old, from the session of `date`. */
+export interface Split {
+  date: string
+  ratio: number
+}
+
+/**
+ * ISIN → Yahoo symbol, resolved once then cached. A coin has no ISIN: its
+ * entry is keyed by the name of its line (`UNI-EUR`).
+ */
 export interface SymbolInfo {
   isin: string
   symbol: string
-  currency: string
+  /** Null until Yahoo has quoted the symbol once. */
+  currency: string | null
   name: string
+  /** Matched on the product name, for want of the ISIN: a guess to check. */
+  byName?: boolean
+  /** Chosen by the user: never replaced by a lookup. */
+  manual?: boolean
 }
 
 export interface ParseResult {
   transactions: Transaction[]
   warnings: string[]
   /**
-   * Order references this file rewrites: stored lines of the same account
-   * and reference that the file no longer yields (sold since, or held in a
-   * different quantity) are replaced by the file's version.
+   * Order references this file rewrites: stored lines of that account and
+   * reference that the file no longer yields as they are (sold since, moved
+   * between one's own wallets…) give way to the file's version.
    */
-  supersedes?: string[]
+  supersedes?: { account: AccountKind; refs: string[] }
 }

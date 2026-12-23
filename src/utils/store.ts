@@ -1,6 +1,8 @@
 import type { Transaction, ImportRecord, SymbolInfo, Loan } from '../types'
 import type { SavingsBalance } from '../parsers/savingsManual'
 import type { BackupData } from './backup'
+import type { MarketSnapshot } from './marketData'
+import { upgradeSymbols, upgradeTransactions } from './upgrade'
 
 const KEY_TX = 'portfolio.transactions.v2'
 const KEY_IMPORTS = 'portfolio.imports.v2'
@@ -9,6 +11,7 @@ const KEY_SAVINGS = 'portfolio.savings.v1'
 const KEY_LOANS = 'portfolio.loans.v1'
 const KEY_SYNC = 'portfolio.sync.v1'
 const KEY_SYNC_BASE = 'portfolio.syncBase.v1'
+const KEY_MARKET = 'portfolio.market.v1'
 const LEGACY_KEYS = [
   'portfolio.transactions.v1',
   'portfolio.imports.v1',
@@ -39,7 +42,7 @@ function write(key: string, value: unknown): boolean {
 
 export function loadTransactions(): Transaction[] | null {
   const stored = read<Transaction[] | null>(KEY_TX, null)
-  return Array.isArray(stored) ? stored : null
+  return Array.isArray(stored) ? upgradeTransactions(stored) : null
 }
 
 export function saveTransactions(txs: Transaction[]): boolean {
@@ -55,7 +58,7 @@ export function saveImports(records: ImportRecord[]): boolean {
 }
 
 export function loadSymbols(): Record<string, SymbolInfo> {
-  return read<Record<string, SymbolInfo>>(KEY_SYMBOLS, {})
+  return upgradeSymbols(read<Record<string, SymbolInfo>>(KEY_SYMBOLS, {}))
 }
 
 export function saveSymbols(map: Record<string, SymbolInfo>): boolean {
@@ -87,6 +90,50 @@ export function saveLoans(loans: Loan[]): boolean {
   return write(KEY_LOANS, loans)
 }
 
+/**
+ * Everything the user's portfolio is made of, straight from storage. Another
+ * tab may have written since this one last rendered: whoever is about to
+ * change something starts from here, not from what is on screen.
+ */
+export function loadPortfolio(): BackupData {
+  return {
+    transactions: loadTransactions() ?? [],
+    imports: loadImports(),
+    symbols: loadSymbols(),
+    savings: loadSavings(),
+    loans: loadLoans(),
+  }
+}
+
+/** Calls back when another tab changes the portfolio, or its synced base. */
+export function onPortfolioChange(
+  changed: () => void,
+  keys = [KEY_TX, KEY_IMPORTS, KEY_SYMBOLS, KEY_SAVINGS, KEY_LOANS]
+): () => void {
+  // No key: the whole storage was cleared.
+  const listen = (e: StorageEvent) => {
+    if (e.key === null || keys.includes(e.key)) changed()
+  }
+  window.addEventListener('storage', listen)
+  return () => window.removeEventListener('storage', listen)
+}
+
+export const onSyncBaseChange = (changed: () => void) =>
+  onPortfolioChange(changed, [KEY_SYNC_BASE, KEY_SYNC])
+
+/**
+ * Last known prices, so the app opens on real figures instead of waiting for
+ * the market. A cache: losing it costs one loading time.
+ */
+export function loadMarket(): MarketSnapshot | null {
+  const stored = read<MarketSnapshot | null>(KEY_MARKET, null)
+  return stored && Array.isArray(stored.quotes) && stored.rates ? stored : null
+}
+
+export function saveMarket(market: MarketSnapshot): boolean {
+  return write(KEY_MARKET, market)
+}
+
 export interface SyncSettings {
   enabled: boolean
   lastSyncAt: string | null
@@ -106,7 +153,14 @@ export function saveSyncSettings(settings: SyncSettings): boolean {
  * reference that tells a deletion from a line the other side never had.
  */
 export function loadSyncBase(): BackupData | null {
-  return read<BackupData | null>(KEY_SYNC_BASE, null)
+  const base = read<BackupData | null>(KEY_SYNC_BASE, null)
+  return (
+    base && {
+      ...base,
+      transactions: upgradeTransactions(base.transactions),
+      symbols: upgradeSymbols(base.symbols),
+    }
+  )
 }
 
 export function saveSyncBase(base: BackupData): boolean {
@@ -149,6 +203,7 @@ export function clearAllData() {
     KEY_SYMBOLS,
     KEY_SAVINGS,
     KEY_LOANS,
+    KEY_MARKET,
     ...LEGACY_KEYS,
   ]) {
     try {

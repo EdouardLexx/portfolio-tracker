@@ -41,7 +41,7 @@ export function AccountBreakdown({
         {rows.map((r) => {
           const meta = ACCOUNTS.find((m) => m.kind === r.account)
           const pnl = r.valueEUR - r.costEUR
-          const pct = r.costEUR > 0 ? (pnl / r.costEUR) * 100 : 0
+          const pct = r.boughtEUR > 0 ? (pnl / r.boughtEUR) * 100 : 0
           const share = totalValue > 0 ? (r.valueEUR / totalValue) * 100 : 0
 
           return (
@@ -66,7 +66,9 @@ export function AccountBreakdown({
                 {formatEUR(r.valueEUR)}
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                sur {formatEUR(r.costEUR)} investis
+                {r.costEUR > 0
+                  ? `sur ${formatEUR(r.costEUR)} investis`
+                  : 'ventes supérieures aux achats'}
               </p>
               <p
                 className={`text-sm font-medium mt-1 ${

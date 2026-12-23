@@ -16,6 +16,14 @@ export function isDiscreet(): boolean {
   return discreet
 }
 
+/**
+ * For a field holding a stored amount: discreet mode shows dots in its place,
+ * and it can still be typed in.
+ */
+export function hiddenInput(): string {
+  return discreet ? '[-webkit-text-security:disc]' : ''
+}
+
 export function formatEUR(value: number): string {
   if (discreet) return `${MASK} €`
   return new Intl.NumberFormat('fr-FR', {
