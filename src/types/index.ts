@@ -13,18 +13,17 @@ export interface AccountMeta {
   kind: AccountKind
   label: string
   shortLabel: string
-  color: string
 }
 
 export const ACCOUNTS: AccountMeta[] = [
-  { kind: 'pea', label: 'PEA (Boursorama)', shortLabel: 'PEA', color: '#10b981' },
-  { kind: 'degiro', label: 'CTO (DEGIRO)', shortLabel: 'DEGIRO', color: '#3b82f6' },
-  { kind: 'traderepublic', label: 'CTO (Trade Republic)', shortLabel: 'Trade Republic', color: '#ec4899' },
-  { kind: 'boursorama', label: 'CTO (Boursorama)', shortLabel: 'CTO Boursorama', color: '#a855f7' },
-  { kind: 'ledger', label: 'Crypto (Ledger)', shortLabel: 'Ledger', color: '#f59e0b' },
-  { kind: 'gold', label: 'Or physique', shortLabel: 'Or', color: '#ca8a04' },
-  { kind: 'savings', label: 'Livret A', shortLabel: 'Livret A', color: '#0ea5e9' },
-  { kind: 'cash', label: 'Cash (billets)', shortLabel: 'Cash', color: '#64748b' },
+  { kind: 'pea', label: 'PEA (Boursorama)', shortLabel: 'PEA' },
+  { kind: 'degiro', label: 'CTO (DEGIRO)', shortLabel: 'DEGIRO' },
+  { kind: 'traderepublic', label: 'CTO (Trade Republic)', shortLabel: 'Trade Republic' },
+  { kind: 'boursorama', label: 'CTO (Boursorama)', shortLabel: 'CTO Boursorama' },
+  { kind: 'ledger', label: 'Crypto (Ledger)', shortLabel: 'Ledger' },
+  { kind: 'gold', label: 'Or physique', shortLabel: 'Or' },
+  { kind: 'savings', label: 'Livret A', shortLabel: 'Livret A' },
+  { kind: 'cash', label: 'Cash (billets)', shortLabel: 'Cash' },
 ]
 
 /** Accounts that are savings rather than investments. */
@@ -176,6 +175,8 @@ export interface StockQuote {
   changePercent: number
   marketCap: number
   name: string
+  /** When the market last traded it; missing from an older server. */
+  time?: string | null
 }
 
 /**

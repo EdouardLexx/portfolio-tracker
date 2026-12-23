@@ -38,20 +38,19 @@ function tooMany(res, list) {
 }
 
 /**
- * Listings Yahoo's ISIN search does not index. Without these, a Class A and a
- * Class C line are indistinguishable from the product name alone, and a GDR
- * would fall back by name onto the ordinary share, at another ratio.
+ * Listings Yahoo's ISIN search does not index, where the product name alone
+ * cannot tell a Class A from a Class C line. Anything else found by name is
+ * flagged, and corrected by the user on the Données page: no table to keep
+ * here, and nothing that says who holds what.
  */
 const ISIN_OVERRIDES = {
   US02079K3059: 'GOOGL',
   US02079K1079: 'GOOG',
-  // SK hynix GDR, quoted in euros in Frankfurt (SKHY is not the same paper).
-  US78392B1070: 'HY9H.F',
 }
 
 /**
  * German listings pad their names to a fixed width and append the share type:
- * "SK Hynix Inc.                 R" → "SK Hynix Inc.".
+ * "Fictif Inc.                   R" → "Fictif Inc.".
  */
 function tidyName(name) {
   return typeof name === 'string' ? name.replace(/\s{2,}\S{0,3}$/, '').trim() : name
@@ -414,6 +413,7 @@ export function createApi(yahooFinance, { retryDelays = RETRY_DELAYS } = {}) {
                   change: inMajorUnit(q.regularMarketChange, q.currency),
                   changePercent: q.regularMarketChangePercent,
                   marketCap: q.marketCap,
+                  time: toIso(q.regularMarketTime),
                   name: tidyName(q.shortName || q.longName),
                 },
               ]
