@@ -1,30 +1,5 @@
 import type { PriceState } from '../hooks/usePortfolio'
 import { formatSyncTime } from '../utils/dates'
-import { Icon } from './ui/Icon'
-
-/** When the prices were read, on the button that reads them again. */
-export function PriceTime({ prices }: { prices: PriceState }) {
-  const text = prices.loading
-    ? 'Lecture des cours…'
-    : prices.at
-      ? `Cours lus ${formatSyncTime(prices.at)}`
-      : 'Cours pas encore lus'
-  return (
-    <button
-      onClick={prices.refresh}
-      disabled={prices.loading}
-      title={`${text}. Actualiser`}
-      aria-label={`${text}. Actualiser les cours`}
-      className="btn btn-quiet px-2.5! text-muted font-normal! text-[0.9375rem]"
-    >
-      <Icon
-        name="refresh"
-        className={`w-5 h-5 ${prices.loading ? 'motion-safe:animate-spin' : ''}`}
-      />
-      <span className="hidden xl:inline whitespace-nowrap">{text}</span>
-    </button>
-  )
-}
 
 const names = (list: string[]) =>
   list.length > 4 ? `${list.slice(0, 4).join(', ')} et ${list.length - 4} autres` : list.join(', ')
@@ -49,7 +24,7 @@ export function PriceNotice({
   if (!error && !missing.length && !outdated.length) return null
 
   return (
-    <div role="status" className="note note-warn mb-8 space-y-1">
+    <div role="status" className="note note-warn mb-4 lg:mb-5 space-y-1 text-[0.9375rem]">
       {error && (
         <p>
           {error}{' '}

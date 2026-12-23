@@ -1,22 +1,25 @@
+import { useState } from 'react'
 import type { Position, Transaction } from '../types'
 import { COIN_SPECS, TROY_OUNCE_GRAMS } from '../types'
 import type { ImportOutcome } from '../hooks/usePortfolio'
 import type { GoldEntry } from '../parsers/goldManual'
 import { GoldForm } from '../components/entry/GoldForm'
-import { BigEUR } from '../components/ui/BigEUR'
+import { Hero, Pill } from '../components/ui/Hero'
+import { Icon } from '../components/ui/Icon'
 import { LineList } from '../components/ui/LineList'
-import { Fact, Facts, Section } from '../components/ui/Section'
-import { toneOf } from '../utils/tone'
+import { IconDisc, Row } from '../components/ui/Row'
+import { Section } from '../components/ui/Section'
+import { Sheet } from '../components/ui/Sheet'
 import { formatDate } from '../utils/dates'
 import {
   formatEUR,
   formatHolding,
   formatMoney,
-  formatNumber,
   formatQuantity,
   formatSignedEUR,
   formatSignedPercent,
 } from '../utils/formatters'
+import { toneOf } from '../utils/tone'
 
 interface GoldPageProps {
   transactions: Transaction[]
@@ -43,6 +46,7 @@ export function GoldPage({
   removeTransaction,
   onSelect,
 }: GoldPageProps) {
+  const [adding, setAdding] = useState(false)
   const lines = transactions.filter((t) => t.account === 'gold')
   const coins = positions.filter((p) => p.accounts.includes('gold'))
   const priced = coins.filter((p) => p.priced)
@@ -53,99 +57,87 @@ export function GoldPage({
 
   return (
     <>
-      <div className="mb-10">
-        <h1 className="text-lg text-muted mb-1.5">Or</h1>
-        <p>
-          <BigEUR value={value} />
-        </p>
-        {priced.length > 0 && (
-          <p className="mt-3">
-            <span className={`font-semibold ${toneOf(value - cost)}`}>
-              {formatSignedEUR(value - cost)}
-              {cost > 0 && ` (${formatSignedPercent(((value - cost) / cost) * 100)})`}
-            </span>{' '}
-            depuis tes achats, pour {formatHolding(grams, 1)} g d'or fin
-          </p>
+      <div className="px-1 pt-1 mb-5 flex flex-wrap items-end justify-between gap-4">
+        <Hero label="Or" value={value}>
+          {priced.length > 0 && (
+            <>
+              <Pill tone={value - cost}>
+                {formatSignedEUR(value - cost)}
+                {cost > 0 && ` (${formatSignedPercent(((value - cost) / cost) * 100, 1)})`}
+              </Pill>
+              <span className="text-[0.9375rem] text-muted">{formatHolding(grams, 1)} g d'or fin</span>
+            </>
+          )}
+        </Hero>
+        <button onClick={() => setAdding(true)} className="btn btn-primary w-full sm:w-auto">
+          <Icon name="add" className="w-4.5 h-4.5" />
+          Ajouter un achat
+        </button>
+      </div>
+
+      <div className="grid lg:grid-cols-2 gap-4 lg:gap-5 items-start">
+        <div className="grid gap-4 lg:gap-5 min-w-0">
+          {coins.length > 0 && (
+            <Section title="Tes pièces">
+              {coins.map((p) => (
+                <Row
+                  key={p.key}
+                  lead={<IconDisc name="gold" color="var(--color-gold)" />}
+                  title={p.name}
+                  note={`${formatQuantity(p.quantity)} pièce${p.quantity > 1 ? 's' : ''}`}
+                  value={p.priced ? formatEUR(p.currentValueEUR) : 'Sans cours'}
+                  valueNote={
+                    p.priced && (
+                      <span className={toneOf(p.pnlEUR)}>{formatSignedPercent(p.pnlPercent, 1)}</span>
+                    )
+                  }
+                  onClick={() => onSelect(p)}
+                />
+              ))}
+            </Section>
+          )}
+          <Section title="Cours de l'or">
+            <Row
+              title="Le gramme"
+              value={ounceEUR ? formatMoney(ounceEUR / TROY_OUNCE_GRAMS, 'EUR') : '—'}
+            />
+            <Row
+              title="L'once"
+              value={ounceEUR ? formatMoney(ounceEUR, 'EUR') : '—'}
+            />
+            <p className="text-[0.875rem] text-muted mt-2">
+              Tes pièces sont comptées au poids d'or qu'elles contiennent, sans la prime des
+              boutiques.
+            </p>
+          </Section>
+        </div>
+
+        {lines.length > 0 && (
+          <section className="card">
+            <LineList
+              title="Achats"
+              onRemove={removeTransaction}
+              lines={lines.map((tx) => {
+                const now = meltValueEUR(tx.symbol!) * tx.quantity
+                return {
+                  id: tx.id,
+                  title: tx.productName,
+                  note: `${formatDate(tx.date)}, ${formatQuantity(tx.quantity)} pièce${tx.quantity > 1 ? 's' : ''}`,
+                  value: formatEUR(tx.amountEUR),
+                  valueNote: now ? `vaut ${formatEUR(now)}` : undefined,
+                  name: `l'achat du ${formatDate(tx.date)}`,
+                }
+              })}
+            />
+          </section>
         )}
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-x-12 gap-y-10 items-start">
-        <div className="space-y-10 min-w-0">
-          <Section title="Cours de l'or">
-            <Facts className="md:grid-cols-2!">
-              <Fact
-                label="L'once"
-                value={ounceEUR ? formatMoney(ounceEUR, 'EUR') : '—'}
-                note={goldSpotUSD ? `${formatNumber(goldSpotUSD)} dollars` : 'cours indisponible'}
-              />
-              <Fact
-                label="Le gramme"
-                value={ounceEUR ? formatMoney(ounceEUR / TROY_OUNCE_GRAMS, 'EUR') : '—'}
-                note="or fin, New York"
-              />
-            </Facts>
-            <p className="text-[0.9375rem] text-muted mt-4 max-w-prose">
-              Tes pièces sont comptées au poids d'or qu'elles contiennent. En boutique, elles se
-              vendent un peu plus cher : cette prime n'est pas suivie.
-            </p>
-          </Section>
-
-          {coins.length > 0 && (
-            <Section title="Tes pièces">
-              <ul className="-mt-2 divide-y divide-line">
-                {coins.map((p) => (
-                  <li key={p.key}>
-                    <button
-                      onClick={() => onSelect(p)}
-                      className="group w-full grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 py-3 text-left"
-                    >
-                      <span className="font-medium truncate group-hover:underline underline-offset-4">
-                        {p.name}
-                      </span>
-                      <span className="text-right font-semibold whitespace-nowrap">
-                        {p.priced ? formatEUR(p.currentValueEUR) : 'sans cours'}
-                      </span>
-                      <span className="text-[0.9375rem] text-muted">
-                        {formatQuantity(p.quantity)} pièce{p.quantity > 1 ? 's' : ''},{' '}
-                        {formatHolding(p.quantity * gramsOf(p.key), 1)} g
-                      </span>
-                      <span className={`text-right text-[0.9375rem] ${toneOf(p.priced ? p.pnlEUR : 0)}`}>
-                        {p.priced &&
-                          `${formatSignedEUR(p.pnlEUR)}, ${formatSignedPercent(p.pnlPercent, 1)}`}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )}
-        </div>
-
-        <div className="space-y-10 min-w-0">
-          <Section title="Ajouter un achat">
-            <GoldForm addGoldEntry={addGoldEntry} meltValueEUR={meltValueEUR} />
-          </Section>
-
-          {lines.length > 0 && (
-            <Section title="Achats enregistrés">
-              <LineList
-                onRemove={removeTransaction}
-                lines={lines.map((tx) => {
-                  const now = meltValueEUR(tx.symbol!) * tx.quantity
-                  return {
-                    id: tx.id,
-                    title: tx.productName,
-                    note: `${formatDate(tx.date)}, ${formatQuantity(tx.quantity)} × ${formatEUR(tx.price)}`,
-                    value: formatEUR(tx.amountEUR),
-                    valueNote: now ? `vaut ${formatEUR(now)}` : undefined,
-                    name: `l'achat du ${formatDate(tx.date)}`,
-                  }
-                })}
-              />
-            </Section>
-          )}
-        </div>
-      </div>
+      {adding && (
+        <Sheet title="Achat d'or" onClose={() => setAdding(false)}>
+          <GoldForm addGoldEntry={addGoldEntry} meltValueEUR={meltValueEUR} />
+        </Sheet>
+      )}
     </>
   )
 }

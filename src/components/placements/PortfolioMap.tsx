@@ -1,44 +1,28 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import type { Position } from '../../types'
 import { useWidth } from '../../hooks/useWidth'
 import { formatEUR, formatNumber, formatSignedPercent } from '../../utils/formatters'
-import type { DayMoves } from '../../utils/today'
 import { treemap } from '../../utils/treemap'
-import { Section } from '../ui/Section'
-import { Segmented } from '../ui/Segmented'
 
-type Mode = 'day' | 'total'
+/** Gain that gets the full tint. */
+const FULL_PERCENT = 60
 
-/** Change that gets the full colour: a big day, or a big gain since purchase. */
-const FULL: Record<Mode, number> = { day: 4, total: 60 }
-
-function tint(change: number | undefined, mode: Mode): string {
-  if (change == null) return 'var(--color-sunken)'
-  const strength = Math.round(14 + 50 * Math.min(1, Math.abs(change) / FULL[mode]))
-  const pole = change >= 0 ? 'gain' : 'loss'
-  return Math.abs(change) < 0.005
-    ? 'var(--color-sunken)'
-    : `color-mix(in oklab, var(--color-${pole}) ${strength}%, var(--color-ground))`
+function tint(gain: number): string {
+  if (Math.abs(gain) < 0.05) return 'var(--color-sunken)'
+  const strength = Math.round(12 + 34 * Math.min(1, Math.abs(gain) / FULL_PERCENT))
+  return `color-mix(in oklab, var(--color-${gain > 0 ? 'gain' : 'loss'}) ${strength}%, var(--color-surface))`
 }
 
-/**
- * Every line held, as large as its weight and as green or red as its change:
- * what matters and how it goes, in one look.
- */
+/** Every line, as large as its weight and as green or red as its gain. */
 export function PortfolioMap({
   positions,
-  day,
   onSelect,
 }: {
   positions: Position[]
-  day: DayMoves | null
   onSelect: (position: Position) => void
 }) {
   const [ref, width] = useWidth<HTMLDivElement>()
-  const [chosen, setMode] = useState<Mode>('total')
-  const mode = day ? chosen : 'total'
-  const height = width < 640 ? 340 : 400
-
+  const height = width < 480 ? 380 : 420
   const tiles = useMemo(
     () =>
       treemap(
@@ -51,66 +35,38 @@ export function PortfolioMap({
       ),
     [positions, width, height]
   )
-  if (!positions.some((p) => p.currentValueEUR > 0)) return null
-
-  const dayOf = new Map(day?.moves.map((m) => [m.position.key, m.changePercent]))
 
   return (
-    <Section
-      title="Carte du portefeuille"
-      aside={
-        day && (
-          <Segmented
-            label="Couleur de la carte"
-            options={[
-              { id: 'total', label: "Depuis l'achat" },
-              { id: 'day', label: day.isToday ? "Aujourd'hui" : 'Dernière séance' },
-            ]}
-            value={mode}
-            onChange={setMode}
-          />
+    <div ref={ref} className="relative appear" style={{ height }}>
+      {tiles.map(({ item: { position: p }, x, y, width: w, height: h }) => {
+        const gain = formatSignedPercent(p.pnlPercent, 1)
+        const large = w > 130 && h > 90
+        return (
+          <button
+            key={p.key}
+            onClick={() => onSelect(p)}
+            title={`${p.name} : ${formatEUR(p.currentValueEUR)}, ${gain}`}
+            aria-label={`${p.name}, ${formatNumber(p.weight, 1)} % des titres affichés, ${gain}`}
+            className="absolute overflow-hidden rounded-2xl text-left transition-transform duration-300 ease-soft hover:scale-[0.985] active:scale-95"
+            style={{
+              left: x + 2,
+              top: y + 2,
+              width: Math.max(0, w - 4),
+              height: Math.max(0, h - 4),
+              backgroundColor: tint(p.pnlPercent),
+            }}
+          >
+            {w > 46 && h > 44 && (
+              <span
+                className={`absolute inset-0 leading-snug ${large ? 'p-3.5' : w > 72 ? 'px-2.5 py-2 text-[0.875rem]' : 'px-2 py-1.5 text-[0.75rem]'}`}
+              >
+                <span className="block font-semibold truncate">{w > 72 ? p.name : (p.ticker || p.name).split(/[.-]/)[0]}</span>
+                <span className="block truncate">{gain}</span>
+              </span>
+            )}
+          </button>
         )
-      }
-    >
-      <div ref={ref} className="relative" style={{ height }}>
-        {tiles.map(({ item: { position: p }, x, y, width: w, height: h }) => {
-          const change = mode === 'day' ? dayOf.get(p.key) : p.pnlPercent
-          const text = change == null ? 'pas de séance' : formatSignedPercent(change, 1)
-          const large = w > 150 && h > 96
-          return (
-            <button
-              key={p.key}
-              onClick={() => onSelect(p)}
-              title={`${p.name} : ${formatEUR(p.currentValueEUR)}, ${text}`}
-              aria-label={`${p.name}, ${formatNumber(p.weight, 1)} % du portefeuille, ${text}`}
-              className="absolute overflow-hidden rounded-[5px] text-left align-top hover:outline-2 hover:-outline-offset-2 hover:outline-ink"
-              style={{
-                left: x + 1,
-                top: y + 1,
-                width: Math.max(0, w - 2),
-                height: Math.max(0, h - 2),
-                backgroundColor: tint(change, mode),
-              }}
-            >
-              {w > 58 && h > 44 && (
-                <span
-                  className={`absolute inset-0 leading-tight ${large ? 'p-3' : 'px-2 py-1.5 text-[0.9375rem]'}`}
-                >
-                  <span className={`block font-semibold truncate ${large ? 'text-lg' : ''}`}>
-                    {large || p.account === 'gold' ? p.name : p.ticker || p.name}
-                  </span>
-                  <span className="block truncate">{text}</span>
-                  {large && (
-                    <span className="absolute left-3 bottom-2.5 text-[0.9375rem]">
-                      {formatNumber(p.weight, 1)} %
-                    </span>
-                  )}
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-    </Section>
+      })}
+    </div>
   )
 }

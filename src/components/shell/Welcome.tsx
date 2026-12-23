@@ -3,7 +3,7 @@ import type { DriveSync } from '../../hooks/useDriveSync'
 import { DriveIcon } from '../DriveIcon'
 import { ImportZone } from '../entry/ImportZone'
 
-/** First opening, or an emptied browser: the two ways in, nothing else. */
+/** First opening, or an emptied browser: the ways in, nothing else. */
 export function Welcome({
   importFiles,
   drive,
@@ -14,23 +14,23 @@ export function Welcome({
   onAdd: () => void
 }) {
   return (
-    <div className="max-w-2xl py-6 sm:py-14">
-      <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight leading-[1.05]">
-        Tout ton patrimoine sur une seule page
+    <div className="max-w-md mx-auto pt-6 sm:pt-14 text-center">
+      <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="w-16 h-16 mx-auto mb-6" />
+      <h1 className="text-3xl sm:text-4xl font-semibold tracking-[-0.04em] leading-tight">
+        Tout ton patrimoine, d'un coup d'œil
       </h1>
-      <p className="text-lg text-muted mt-4 mb-8">
-        Actions, crypto, or, livret, emprunts : importe tes relevés, les cours se mettent à jour
-        tout seuls. Tes données restent dans ce navigateur.
+      <p className="text-muted mt-3 mb-8">
+        Importe tes relevés, le reste se met à jour tout seul. Tes données restent sur cet appareil.
       </p>
       <ImportZone importFiles={importFiles} />
-      <div className="flex flex-wrap gap-3 mt-5">
+      <div className="grid gap-2.5 mt-4">
         {drive.status !== 'unavailable' && (
-          <button onClick={drive.syncNow} className="btn">
+          <button onClick={drive.syncNow} className="btn bg-surface!">
             <DriveIcon className="w-4.5 h-4.5" />
             Récupérer depuis Google Drive
           </button>
         )}
-        <button onClick={onAdd} className="btn">
+        <button onClick={onAdd} className="btn btn-quiet">
           Saisir à la main
         </button>
       </div>

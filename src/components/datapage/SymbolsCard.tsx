@@ -58,14 +58,11 @@ export function SymbolsCard({
 }) {
   const lines = linesOf(transactions, positions, symbols)
   const toCheck = lines.filter((l) => !l.priced || l.info?.byName).length
-  const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (!lines.length) return null
-
-  const shown = open ? lines : lines.slice(0, toCheck)
+  if (!lines.length) return <p className="text-muted">Aucun titre coté pour l'instant.</p>
 
   async function save(key: string, symbol: string) {
     setBusy(true)
@@ -75,20 +72,9 @@ export function SymbolsCard({
     if (!failure) setEditing(null)
   }
 
-  const badge = 'text-[0.9375rem] px-2 py-0.5 rounded-full whitespace-nowrap'
+  const badge = 'tag'
   return (
-    <Card
-      title="Cours de tes titres"
-      aside={
-        <button
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          className="link"
-        >
-          {open ? 'Réduire' : `Voir les ${lines.length} titres`}
-        </button>
-      }
-    >
+    <Card>
       <p className="text-muted">
         {toCheck
           ? `${toCheck} titre${toCheck > 1 ? 's' : ''} à vérifier. Si le cours manque ou n'est pas le bon, indique son symbole Yahoo Finance (celui de l'adresse de sa page, par exemple « AIR.PA »).`
@@ -97,16 +83,13 @@ export function SymbolsCard({
           ' Un titre sans cours n’est compté ni dans les totaux, ni dans les gains.'}
       </p>
 
-      {shown.length > 0 && (
-        <ul className="mt-4 divide-y divide-line">
-          {shown.map((l) => (
+      {lines.length > 0 && (
+        <ul className="mt-4">
+          {lines.map((l) => (
             <li key={l.key} className="py-2.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="font-medium text-ink">{l.name}</span>
-                <span className="text-[0.9375rem] text-muted">{l.key}</span>
-                <span className="text-muted">
-                  → {l.info ? `${l.info.symbol} (${l.info.name})` : (l.ticker ?? 'aucun symbole')}
-                </span>
+                <span className="text-muted">{l.info?.symbol ?? l.ticker ?? l.key}</span>
                 {!l.priced && (
                   <span className={`${badge} bg-warn-soft text-warn`}>
                     sans cours

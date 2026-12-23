@@ -67,8 +67,8 @@ Vérifié dans le code.
 **Interface**
 - Refonte complète (version 2) : Patrimoine, Placements, Épargne, Or, Emprunts,
   Données. Menu en haut sur ordinateur, en bas sur téléphone.
-- Patrimoine en couches par classe d'actifs, lisible jour par jour ; séance du
-  jour ; versé et gagné séparés ; objectif avec date estimée.
+- Courbe du patrimoine lisible jour par jour, répartition par classe d'actifs ;
+  séance du jour ; versé et gagné séparés ; objectif avec date estimée.
 - Carte du portefeuille, positions triables, fiche d'un titre avec les achats et
   les ventes sur la courbe.
 - Bouton Ajouter commun, dépôt de fichiers n'importe où, recherche (Ctrl K).
@@ -116,15 +116,9 @@ le camembert.
 
 ### 2. Fragilités de dépendances
 
-- **Recharts 2.15 + React 19** : les formes ne se rendent pas si les animations
-  sont actives, d'où `isAnimationActive={false}` partout. Une montée de version
-  doit être revérifiée graphe par graphe.
 - **Yahoo Finance** : API non officielle. Des erreurs `fetch failed` passagères
   ont été observées sous rafale de requêtes ; le serveur les retente désormais
   deux fois (`withRetry`), et un échec persistant répond 502.
-- **Recharts et conteneur de largeur nulle** : un graphe monté dans un conteneur
-  à 0 px reste vide jusqu'au rechargement. Observé uniquement dans un panneau de
-  test replié.
 
 ### 3. Lectures à confirmer, cotation de Londres
 
@@ -214,7 +208,7 @@ Du plus récent au plus ancien.
   - police système au lieu de Google Fonts ; pdf.js chargé à la demande
     (script principal de 1,25 Mo à 820 ko) ; code mort supprimé.
 - Camembert : infobulle lisible en thème sombre, clic vers la fiche du titre.
-- Fiche d'un titre à la Google Finance (`InstrumentDetail`, `useInstrument`,
+- Fiche d'un titre à la Google Finance (`PositionSheet`, `useInstrument`,
   `/api/instrument`, `/api/chart`).
 - Livret A : un solde saisi sans mouvement devient un « Solde de départ »,
   compté partout (Patrimoine, Données).

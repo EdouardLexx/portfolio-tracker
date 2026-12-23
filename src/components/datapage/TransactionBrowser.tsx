@@ -100,16 +100,7 @@ export function TransactionBrowser({
   }
 
   return (
-    <Card
-      title="Transactions"
-      aside={
-        <span className="text-muted">
-          {filtered.length === transactions.length
-            ? `${transactions.length} lignes`
-            : `${filtered.length} sur ${transactions.length} lignes`}
-        </span>
-      }
-    >
+    <Card>
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <input
           value={query}
@@ -176,22 +167,21 @@ export function TransactionBrowser({
                 </button>
               </div>
 
-              <ul className="divide-y divide-line">
+              <ul className="">
                 {(all ? groupRows : groupRows.slice(0, PAGE)).map(({ tx, index }) => (
                   <li key={index}>
                     <label
-                      className={`grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_6rem_minmax(0,1fr)_minmax(0,12rem)_7rem] items-center gap-x-3 py-2.5 cursor-pointer ${
-                        selected.has(index) ? 'bg-loss-soft' : ''
+                      className={`grid grid-cols-[auto_minmax(0,1fr)_auto]  items-center gap-x-3 min-h-14 py-2 px-2 -mx-2 rounded-xl cursor-pointer ${
+                        selected.has(index) ? 'bg-sunken' : ''
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={selected.has(index)}
                         onChange={() => toggle(index)}
-                        className="w-5 h-5 accent-[var(--color-loss)]"
+                        className="w-5 h-5 accent-[var(--color-accent)]"
                         aria-label={`Sélectionner ${labelOf(tx)} du ${formatDate(tx.date)}`}
                       />
-                      <span className="hidden sm:block text-muted">{formatDate(tx.date)}</span>
                       <span className="min-w-0">
                         <span className="block font-medium truncate">
                           {savings ? movementLabel(tx) : tx.productName}
@@ -200,17 +190,13 @@ export function TransactionBrowser({
                           )}
                         </span>
                         <span className="block text-[0.9375rem] text-muted truncate">
-                          <span className="sm:hidden">{formatDate(tx.date)}</span>
+                          {formatDate(tx.date)}
                           {!savings && (
                             <>
-                              <span className="sm:hidden">, </span>
-                              {formatQuantity(Math.abs(tx.quantity))} × {formatMoney(tx.price, tx.currency)}
+                              , {formatQuantity(Math.abs(tx.quantity))} × {formatMoney(tx.price, tx.currency)}
                             </>
                           )}
                         </span>
-                      </span>
-                      <span className="hidden sm:block text-[0.9375rem] text-muted truncate">
-                        {tx.source}
                       </span>
                       {/* A sale shows what it brought in, net of fees. */}
                       <span className="font-medium text-right whitespace-nowrap">

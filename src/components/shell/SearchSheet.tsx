@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { Position } from '../../types'
 import type { Page } from '../../hooks/useRoute'
-import { classColor, classOf } from '../../utils/assetClass'
+import { classOf, type AssetClass } from '../../utils/assetClass'
 import { formatEUR } from '../../utils/formatters'
 import { Icon, type IconName } from '../ui/Icon'
+import { IconDisc, Monogram } from '../ui/Row'
 import { CloseButton, Sheet } from '../ui/Sheet'
 import { NAV } from './nav'
 
@@ -20,7 +21,7 @@ interface Hit {
   /** Ticker and ISIN: searched, not shown. */
   codes?: string
   icon?: IconName
-  color?: string
+  kind?: AssetClass
   run: () => void
 }
 
@@ -52,7 +53,7 @@ export function SearchSheet({
         label: p.name,
         note: p.priced ? formatEUR(p.currentValueEUR) : 'sans cours',
         codes: `${p.ticker} ${p.isin}`,
-        color: classColor(classOf(p.account)),
+        kind: classOf(p.account),
         run: () => onSelect(p),
       })),
     ...NAV.map((n) => ({ key: n.id, label: n.label, icon: n.icon, run: () => go(n.id) })),
@@ -61,7 +62,7 @@ export function SearchSheet({
   const words = plain(query).split(/\s+/).filter(Boolean)
   const hits = all
     .filter((h) => words.every((w) => plain(`${h.label} ${h.codes ?? ''}`).includes(w)))
-    .slice(0, 12)
+    .slice(0, words.length ? 10 : 6)
   const chosen = Math.min(at, hits.length - 1)
 
   const run = (hit: Hit | undefined) => {
@@ -97,9 +98,9 @@ export function SearchSheet({
           placeholder="Un titre, une page, une action"
           className="flex-1 min-w-0 min-h-11 bg-transparent text-lg outline-none placeholder:text-muted"
         />
-        <CloseButton onClick={onClose} />
+        <CloseButton />
       </div>
-      <ul id="search-hits" role="listbox" className="mt-2 border-t border-line pt-2 min-h-80">
+      <ul id="search-hits" role="listbox" className="mt-3 min-h-80">
         {hits.map((h, i) => (
           <li
             key={h.key}
@@ -108,16 +109,14 @@ export function SearchSheet({
             aria-selected={i === chosen}
             onClick={() => run(h)}
             onPointerMove={() => setAt(i)}
-            className={`flex items-center gap-3 min-h-12 px-3 -mx-3 rounded-lg cursor-pointer ${
+            className={`flex items-center gap-3 min-h-14 px-3 -mx-3 rounded-2xl cursor-pointer ${
               i === chosen ? 'bg-sunken' : ''
             }`}
           >
             {h.icon ? (
-              <Icon name={h.icon} />
+              <IconDisc name={h.icon} />
             ) : (
-              <span className="w-5 flex justify-center">
-                <span className="w-2.5 h-2.5 rounded-[3px]" style={{ backgroundColor: h.color }} />
-              </span>
+              <Monogram name={h.label} kind={h.kind ?? 'stocks'} />
             )}
             <span className="font-medium truncate">{h.label}</span>
             {h.note && (

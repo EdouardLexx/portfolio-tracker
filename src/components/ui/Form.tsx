@@ -14,7 +14,7 @@ export function Field({
 }) {
   return (
     <label className={`block min-w-0 ${className}`}>
-      <span className="block mb-1 font-medium">{label}</span>
+      <span className="block mb-1.5 text-[0.9375rem] font-medium">{label}</span>
       {children}
       {hint && <span className="block mt-1 text-[0.9375rem] text-muted">{hint}</span>}
     </label>

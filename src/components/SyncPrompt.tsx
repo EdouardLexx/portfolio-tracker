@@ -92,7 +92,7 @@ export function SyncPrompt({ drive }: { drive: DriveSync }) {
     <div
       role="status"
       aria-live="polite"
-      className="flex gap-3 p-4 rounded-xl bg-surface shadow-xl"
+      className="flex gap-3 p-4 rounded-3xl bg-surface shadow-[0_8px_40px_rgb(10_12_18/0.18)] appear"
     >
       <DriveIcon className={`w-5 h-5 shrink-0 mt-0.5 ${status === 'syncing' ? 'animate-pulse' : ''}`} />
       <div className="flex-1 min-w-0">{content}</div>

@@ -135,17 +135,15 @@ figure dans l'application, page **Données**.
 
 ## Navigation
 
-- **Patrimoine** — le total, ce qui a bougé aujourd'hui, et ses couches dans le
-  temps : épargne, or, actions et fonds, crypto. Un doigt ou la souris sur le
-  graphique lit n'importe quel jour ; sous le total, la variation de la période
-  sépare ce qui a été versé de ce qui a été gagné. Puis les plus gros mouvements
-  du jour, un objectif à fixer avec sa date estimée, et la projection à dix ans.
-- **Placements** — la carte du portefeuille (chaque titre selon son poids, coloré
-  par son gain ou par sa séance), les positions triables, la performance face au
-  S&P 500 et au Nasdaq 100, la répartition par compte et les frais. Le sélecteur
-  de compte ne concerne que cette page. Un clic sur un titre ouvre sa **fiche** :
-  cours sur huit périodes, points d'achat et de vente sur la courbe, position,
-  opérations et chiffres du jour.
+- **Patrimoine** — le total et sa courbe : un doigt ou la souris lit n'importe
+  quel jour, et la période choisie sépare ce qui a été gagné de ce qui a été
+  versé. En dessous, la répartition, les mouvements du jour, un objectif avec sa
+  date estimée et la projection à dix ans (« Détails » pour changer le rendement).
+- **Placements** — tes titres en liste ou en carte (chacun selon son poids, coloré
+  par son gain), la performance face au S&P 500 et au Nasdaq 100, la répartition
+  par compte et les frais. Un appui sur un titre ouvre sa **fiche** : cours sur
+  huit périodes, achats et ventes sur la courbe, position, opérations et chiffres
+  du jour.
 - **Or** — saisie manuelle des pièces.
 - **Épargne** — Livret A et cash, côte à côte. Ni l'un ni l'autre
   n'apparaît dans Placements : ce ne sont pas des placements.
@@ -153,10 +151,9 @@ figure dans l'application, page **Données**.
   taux, durée, date de déblocage, différé, assurance, frais) ; le capital
   restant dû, ce qui est déjà remboursé, les échéances à venir et le coût total
   se calculent, avec l'échéancier complet. Dès qu'un emprunt existe, Patrimoine
-  affiche aussi le **patrimoine net** (brut moins capital restant dû) et son
-  trait sur le graphique ; sans emprunt, rien ne change.
-- **Données** — imports, et **toutes** les transactions groupées par compte,
-  filtrables et supprimables (sélection multiple).
+  affiche aussi le **patrimoine net** (brut moins capital restant dû).
+- **Données** — imports, puis une ligne par réglage : Google Drive, sauvegarde,
+  cours des titres, et **toutes** les transactions, filtrables et supprimables.
 
 Le bouton **Ajouter** réunit tout ce qui s'enregistre, depuis n'importe quelle
 page : relevés, mouvement du Livret A, cash, or, emprunt. Des fichiers déposés
@@ -368,10 +365,11 @@ Il n'y a rien à changer dans l'interface :
 
 ## Courbes de valeur
 
-Le graphique de Patrimoine (`StrataChart`, séries de `src/utils/strata.ts`)
-empile la valeur en euros de chaque classe d'actifs, versements compris : ce
-n'est pas une performance. Le texte au-dessus le dit en séparant les versements
-des gains (`summariseSpan`) ; le rendement, lui, se lit sur Placements (TWR).
+La courbe de Patrimoine (`WealthCard`, séries de `src/utils/strata.ts`) trace la
+valeur en euros, versements compris : ce n'est pas une performance. Le texte
+au-dessus le dit en séparant gains et versements (`summariseSpan`) ; le rendement,
+lui, se lit sur Placements (TWR). Le tracé est adouci pour l'œil, mais le chiffre
+lu sous le doigt est toujours la valeur exacte de ce jour-là.
 
 Livret A et cash n'ont pas de cours : leur solde avance au fil des mouvements et
 des intérêts, et s'ajoute à la valeur de marché des placements.
@@ -460,8 +458,6 @@ séparément dans « Frais payés » de la page Placements.
 - Les données sont stockées dans le `localStorage` du navigateur : elles sont
   propres à ce navigateur et disparaissent si l'on efface les données du site.
   Conserver les CSV d'origine permet de tout ré-importer.
-- Les animations Recharts sont désactivées : la version 2.15 ne rend pas les formes
-  sous React 19 quand elles sont actives.
 
 ## Licence
 

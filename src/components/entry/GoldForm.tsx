@@ -49,7 +49,7 @@ export function GoldForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4 max-w-xl">
+    <form onSubmit={submit} className="space-y-4">
       <Field
         label="Pièce"
         hint={melt ? `Contient pour ${formatMoney(melt, 'EUR')} d'or au cours actuel` : undefined}
@@ -96,7 +96,7 @@ export function GoldForm({
           className="field"
         />
       </Field>
-      <button type="submit" disabled={busy} className="btn btn-primary">
+      <button type="submit" disabled={busy} className="btn btn-primary w-full">
         {busy ? 'Ajout…' : 'Ajouter'}
       </button>
       {outcome && <Outcome outcome={outcome} />}

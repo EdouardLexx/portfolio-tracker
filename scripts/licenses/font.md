@@ -1,9 +1,9 @@
-# Familjen Grotesk (police de l'interface)
+# Inter (police de l'interface)
 
-Fichier `src/assets/fonts/familjen-grotesk.woff2`, embarqué dans l'application, issu du
-paquet `@fontsource-variable/familjen-grotesk`.
+Fichier `src/assets/fonts/inter.woff2`, embarqué dans l'application, issu du
+paquet `@fontsource-variable/inter`.
 
-Copyright 2021 The Familjen Grotesk Project Authors (https://github.com/Familjen-Sthlm/Familjen-Grotesk) FamiljenGrotesk-Italic[wght].ttf: Copyright 2021 The Familjen Grotesk Project Authors (https://github.com/Familjen-Sthlm/Familjen-Grotesk)
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

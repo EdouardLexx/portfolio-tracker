@@ -77,13 +77,12 @@ const NOT_SUPPORTED_YET =
 
 export function SupportedData() {
   return (
-    <details className="group mt-5">
-      <summary className="link list-none">Quels fichiers sont acceptés ?</summary>
-      <ul className="divide-y divide-line mt-3">
+    <>
+      <ul>
         {FILE_SOURCES.map((s) => (
           <li key={s.source} className="py-3 flex flex-col sm:flex-row gap-2 sm:gap-4">
             {/* Dark wordmarks: a white tile keeps them readable in dark mode. */}
-            <span className="w-24 h-9 shrink-0 flex items-center justify-center rounded-md bg-white border border-line px-2">
+            <span className="w-24 h-9 shrink-0 flex items-center justify-center rounded-xl bg-white px-2">
               <img src={s.logo} alt="" className="max-h-5 max-w-full" />
             </span>
             <div>
@@ -98,7 +97,7 @@ export function SupportedData() {
       </ul>
 
       <h3 className="font-semibold mt-5">À saisir à la main</h3>
-      <ul className="divide-y divide-line">
+      <ul>
         {MANUAL_SOURCES.map((s) => (
           <li key={s.source} className="py-3">
             <p className="font-medium">{s.source}</p>
@@ -112,6 +111,6 @@ export function SupportedData() {
         {NOT_SUPPORTED_YET}
       </p>
       <BankRequest />
-    </details>
+    </>
   )
 }

@@ -50,8 +50,8 @@ export function buildStrata(
 export type Span = '1M' | '6M' | 'YTD' | '1Y' | '5Y' | 'ALL'
 
 export const SPANS: { id: Span; label: string; since: string }[] = [
-  { id: '1M', label: '1 mois', since: 'en un mois' },
-  { id: '6M', label: '6 mois', since: 'en six mois' },
+  { id: '1M', label: '1 m', since: 'en un mois' },
+  { id: '6M', label: '6 m', since: 'en six mois' },
   { id: 'YTD', label: String(new Date().getFullYear()), since: 'depuis le 1er janvier' },
   { id: '1Y', label: '1 an', since: 'en un an' },
   { id: '5Y', label: '5 ans', since: 'en cinq ans' },

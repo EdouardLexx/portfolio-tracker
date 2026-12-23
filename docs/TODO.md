@@ -112,5 +112,5 @@ Discutées, non engagées. Ne pas traiter comme des tâches.
 - **Suivi des dividendes.** Présents dans l'export Trade Republic (ignorés à
   l'import) et dans le relevé de compte DEGIRO, absents des avis Boursorama.
 - **Découpage du bundle.** pdf.js est déjà chargé à la demande ; le script
-  principal (≈ 820 ko, surtout Recharts et React) déclenche encore
-  l'avertissement de 500 ko de Vite. Sans gêne en local.
+  principal (≈ 420 ko depuis le retrait de Recharts) reste sous
+  l'avertissement de 500 ko de Vite.

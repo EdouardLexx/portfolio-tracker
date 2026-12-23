@@ -1,9 +1,18 @@
+import type { ReactNode } from 'react'
 import { ACCOUNTS, type AccountKind } from '../../types'
 import type { ImportOutcome } from '../../hooks/usePortfolio'
 import { classColor, classOf } from '../../utils/assetClass'
 import { Outcome } from '../ui/Form'
 
-export { Section as Card } from '../ui/Section'
+/** Content of a panel of the Données page, which carries the title itself. */
+export function Card({ aside, children }: { aside?: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      {aside && <div className="mb-4">{aside}</div>}
+      {children}
+    </>
+  )
+}
 
 /** The account's name beside the colour of what it holds. */
 export function AccountBadge({ kind, label }: { kind: string; label?: string }) {

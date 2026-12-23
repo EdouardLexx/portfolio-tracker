@@ -15,7 +15,7 @@ export function SyncCard({ drive }: { drive: DriveSync }) {
 
   if (status === 'unavailable') {
     return (
-      <Card title="Synchronisation Google Drive">
+      <Card>
         <p className="text-muted">
           Pas encore disponible dans cette version : l'identifiant Google de
           l'application n'est pas configuré. En attendant, utilise la
@@ -37,7 +37,6 @@ export function SyncCard({ drive }: { drive: DriveSync }) {
 
   return (
     <Card
-      title="Synchronisation Google Drive"
       aside={
         status !== 'off' && (
           <span

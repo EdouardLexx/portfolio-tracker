@@ -3,19 +3,19 @@ import type { AccountKind } from '../types'
 export type AssetClass = 'savings' | 'gold' | 'stocks' | 'crypto'
 
 /**
- * The four kinds of wealth, steadiest first: it is the order of the layers on
- * the home chart. Each has one colour in the whole app (`--color-savings`…),
- * checked for colour-blind readers in this very order, in both themes.
+ * The four kinds of wealth, in the order they are always drawn. Each has one
+ * colour in the whole app (`--color-stocks`…), checked for colour-blind
+ * readers in this very order, in both themes.
  */
 export const ASSET_CLASSES: { id: AssetClass; label: string; accounts: AccountKind[] }[] = [
-  { id: 'savings', label: 'Épargne', accounts: ['savings', 'cash'] },
-  { id: 'gold', label: 'Or', accounts: ['gold'] },
   {
     id: 'stocks',
     label: 'Actions et fonds',
     accounts: ['pea', 'degiro', 'traderepublic', 'boursorama'],
   },
+  { id: 'gold', label: 'Or', accounts: ['gold'] },
   { id: 'crypto', label: 'Crypto', accounts: ['ledger'] },
+  { id: 'savings', label: 'Épargne', accounts: ['savings', 'cash'] },
 ]
 
 export function classOf(account: AccountKind): AssetClass {

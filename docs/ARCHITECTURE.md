@@ -425,9 +425,8 @@ intérêts d'un relevé importé, sinon solde saisi plus ce qui a bougé depuis,
 somme versée.
 
 `useTheme.ts` gère le thème (classe `dark` sur `<html>`, posée avant l'affichage
-par `useLayoutEffect`, mémorisée) et expose `chartTheme`, le style commun des
-graphes Recharts. Ses couleurs sont les rôles d'`index.css` (`var(--color-…)`) :
-un graphe suit le thème sans être prévenu.
+par `useLayoutEffect`, mémorisée). Les couleurs sont des rôles CSS définis dans
+`src/index.css` : les graphes SVG les suivent sans être prévenus.
 
 `useRoute.ts` range la page affichée dans l'adresse (`#/placements`) : le bouton
 retour du téléphone revient à la page précédente, un rechargement reste sur place.
@@ -443,26 +442,25 @@ après le rendu et la page s'afficherait une fois avec l'état précédent.
 
 | Page | Fichier | Contenu |
 |---|---|---|
-| Patrimoine | `src/pages/Wealth.tsx` | total, séance du jour, couches par classe d'actifs (`StrataChart`), mouvements du jour, objectif, projection ; avec un emprunt, montant et trait du patrimoine net |
-| Placements | `src/pages/Investments.tsx` | carte (`PortfolioMap`), positions triables, performance face aux indices, comptes, frais |
+| Patrimoine | `src/pages/Wealth.tsx` | total et courbe, répartition, séance du jour, objectif, projection ; avec un emprunt, patrimoine net |
+| Placements | `src/pages/Investments.tsx` | titres en liste ou en carte, performance face aux indices, comptes, frais |
 | Or | `src/pages/Gold.tsx` | cours de l'or, saisie d'achats, lignes enregistrées |
 | Épargne | `src/pages/Savings.tsx` | Livret A et cash : soldes, saisie, mouvements |
-| Emprunts | `src/pages/Loans.tsx` | un bloc par prêt (indicateurs, courbe du restant dû, échéancier), formulaire d'ajout et de modification |
-| Données | `src/pages/Data.tsx` | import, état du stockage, historique, toutes les transactions groupées et supprimables |
+| Emprunts | `src/pages/Loans.tsx` | une carte par prêt ; courbe, coût et échéancier dans `LoanSheet`, saisie dans `LoanForm` |
+| Données | `src/pages/Data.tsx` | import, puis une ligne par réglage, chacun dans son panneau (`components/datapage/`) |
 
-Un clic sur une ligne cotée du tableau des positions, ou sur sa part, son
-étiquette ou sa ligne dans le camembert de répartition, ouvre `InstrumentDetail`,
-une fiche à la Google Finance : cours et variation, courbe sur 1 j, 5 j, 1 m,
+Un appui sur un titre, dans la liste, la carte ou la recherche, ouvre
+`PositionSheet`, une fiche à la Google Finance : cours et variation, courbe sur 1 j, 5 j, 1 m,
 6 m, YTD, 1 a, 5 a et Max, statistiques du jour. `src/utils/instrumentChart.ts`
 retrouve la ou les dernières séances à partir des horaires publiés par Yahoo
 (Yahoo renvoie quelques jours de plus pour survivre aux week-ends et aux jours
 fériés), écarte le pré-marché et dessine l'après-clôture en gris pour « 1 j »,
-et traite une crypto en fenêtres glissantes de 24 h. Les graduations sont
-rondes (pas de 1, 2 ou 5) et datées à l'heure de la place de cotation. Or,
-Livret A et cash n'ont pas de fiche : leur cours est calculé par l'application.
+et traite une crypto en fenêtres glissantes de 24 h. L'or n'a pas de courbe : son
+cours est calculé par l'application.
 
 Composants : `components/ui/` (briques communes : `Section`, `Fact`, `Sheet`,
-`Segmented`, `Icon`, `LineList`, formulaires), `components/shell/` (navigation,
+`Segmented`, `Row`, `Hero`, `Ring`, `SmoothChart`, `Icon`, `LineList`,
+formulaires), `components/shell/` (navigation,
 recherche, accueil d'un appareil vide), `components/entry/` (tout ce qui
 s'ajoute : `AddSheet`, `ImportZone`, `FileDrop`, `MovementForm`, `GoldForm`),
 `components/home/` et `components/placements/` (blocs de ces deux pages),

@@ -1,5 +1,6 @@
 import type { ReactNode, Ref } from 'react'
 
+/** A card: one subject, its title, and little else. */
 export function Section({
   title,
   aside,
@@ -7,18 +8,20 @@ export function Section({
   className = '',
   ref,
 }: {
-  title: string
+  title?: string
   aside?: ReactNode
   children: ReactNode
   className?: string
   ref?: Ref<HTMLElement>
 }) {
   return (
-    <section ref={ref} className={`section scroll-mt-20 ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-4 min-h-9">
-        <h2 className="section-title">{title}</h2>
-        {aside}
-      </div>
+    <section ref={ref} className={`card scroll-mt-24 ${className}`}>
+      {title && (
+        <div className="flex items-center justify-between gap-4 mb-3 min-h-9">
+          <h2 className="card-title">{title}</h2>
+          {aside}
+        </div>
+      )}
       {children}
     </section>
   )
@@ -38,25 +41,13 @@ export function Fact({
 }) {
   return (
     <div className="min-w-0">
-      <dt className="text-muted">{label}</dt>
-      <dd className={`text-xl sm:text-2xl font-semibold leading-tight mt-0.5 ${tone}`}>{value}</dd>
-      {note && <dd className="text-[0.9375rem] text-muted mt-1">{note}</dd>}
+      <dt className="text-[0.9375rem] text-muted">{label}</dt>
+      <dd className={`text-lg font-semibold leading-snug ${tone}`}>{value}</dd>
+      {note && <dd className="text-[0.9375rem] text-muted">{note}</dd>}
     </div>
   )
 }
 
 export function Facts({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return (
-    <dl className={`grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-5 ${className}`}>{children}</dl>
-  )
-}
-
-/** Title of a page, with whatever goes on its right. */
-export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 mb-6">
-      <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
-      {children}
-    </header>
-  )
+  return <dl className={`grid grid-cols-2 gap-x-5 gap-y-5 ${className}`}>{children}</dl>
 }

@@ -12,13 +12,15 @@ import { Segmented } from '../ui/Segmented'
  */
 export function MovementForm({
   words,
+  start = 'in',
   onSubmit,
 }: {
   /** What an entry and an exit are called here. */
   words: { in: string; out: string }
+  start?: 'in' | 'out'
   onSubmit: (date: string, amountEUR: number) => ImportOutcome
 }) {
-  const [direction, setDirection] = useState<'in' | 'out'>('in')
+  const [direction, setDirection] = useState<'in' | 'out'>(start)
   const [date, setDate] = useState(localToday())
   const [amount, setAmount] = useState('')
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null)
@@ -48,9 +50,9 @@ export function MovementForm({
         ]}
         value={direction}
         onChange={setDirection}
-        className="w-full sm:w-72"
+        className="w-full"
       />
-      <div className="grid grid-cols-2 gap-3 max-w-md">
+      <div className="grid grid-cols-2 gap-3">
         <Field label="Montant (€)">
           <input
             inputMode="decimal"
@@ -71,7 +73,7 @@ export function MovementForm({
           />
         </Field>
       </div>
-      <button type="submit" className="btn btn-primary">
+      <button type="submit" className="btn btn-primary w-full">
         Ajouter
       </button>
       {outcome && <Outcome outcome={outcome} />}

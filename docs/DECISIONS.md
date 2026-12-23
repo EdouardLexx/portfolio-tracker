@@ -210,21 +210,26 @@ Les données ne suivent ni d'un navigateur à l'autre, ni d'un appareil à l'aut
 et disparaissent si l'on efface les données du site. La sauvegarde par fichier et
 la synchronisation Google Drive compensent (voir plus bas).
 
-## Animations Recharts désactivées
+## Graphiques maison plutôt que Recharts
 
 ### Decision
-`isAnimationActive={false}` sur tous les graphes.
+Un seul composant, `src/components/ui/SmoothChart.tsx`, dessine toutes les courbes
+en SVG. Recharts est retiré.
 
 ### Reason
-Recharts 2.15 avec React 19 ne rend pas les formes (secteurs, barres, courbes)
-quand les animations sont actives : les éléments SVG restent vides.
+Recharts 2.15 (comme la 3) ne rendait pas ses formes sous React 19 avec les
+animations actives : l'interface restait figée. Il pesait aussi la moitié du
+script. Un tracé maison glisse d'une période à l'autre, se lit au doigt comme au
+clavier, et ne montre que ce qu'on lui demande.
 
 ### Alternatives
-Recharts 3.x : testé, les formes ne se rendaient pas non plus. Retour à la 2.15
-avec animations coupées.
+D3 ou une autre librairie : davantage de code embarqué pour une courbe et une
+bande.
 
 ### Consequence
-Ne pas réactiver sans vérifier chaque graphe après une montée de version.
+Le lissage (`src/utils/smoothPath.ts`) ne dépasse jamais les valeurs. L'option
+`soft` arrondit en plus les marches des versements : la courbe est alors une
+lecture douce, le chiffre affiché reste exact.
 
 ## Taux du Livret A indicatif, non utilisé dans les calculs
 
@@ -460,7 +465,7 @@ La police du système, utilisée jusqu'à la version 1 : rien à embarquer, mais
 apparence différente sur chaque appareil.
 
 ### Consequence
-Familjen Grotesk (licence OFL, 18 Ko) est servie depuis `src/assets/fonts/`, sa
+Inter (licence OFL, 71 Ko ; San Francisco sur les appareils Apple) est servie depuis `src/assets/fonts/`, sa
 licence dans `scripts/licenses/font.md`.
 Toute nouvelle ressource doit être servie par l'application elle-même. Seule
 exception, décidée avec l'auteur : la synchronisation Google Drive, et
@@ -835,28 +840,29 @@ relevé partiel.
 ### Consequence
 Importer plus tard un relevé plus ancien réduit cette différence d'autant.
 
-## Une couleur par classe d'actifs, et des rôles plutôt que des teintes
+## Une interface calme, des couleurs par rôle
 
 ### Decision
-Quatre couleurs vives dans toute l'application, une par classe (épargne, or,
-actions et fonds, crypto). Tout le reste est encre et gris ; le vert et le rouge
-sont réservés aux gains et aux pertes, toujours avec leur signe. Les composants
-nomment un rôle (`text-muted`, `bg-sunken`, `text-gain`) défini dans
+Des cartes arrondies, un chiffre dominant par page, le détail dans des panneaux qui
+glissent. Un accent bleu ; une couleur par classe d'actifs (actions, or, crypto,
+épargne) ; vert et rouge réservés aux gains et aux pertes, avec leur signe. Les
+composants nomment un rôle (`text-muted`, `bg-sunken`, `text-gain`) défini dans
 `src/index.css` pour les deux thèmes.
 
 ### Reason
-Dix couleurs attribuées par rang changeaient de titre à chaque mouvement de cours,
-et chaque compte ajoutait la sienne. Les quatre retenues ont été vérifiées pour
-les daltoniens dans l'ordre des couches, sur les deux fonds. Les paires
-`gray-500 dark:gray-400` répétées partout rendaient tout changement risqué.
+Une première refonte montrait tout à la fois, avec un graphique en aplats vifs :
+l'auteur l'a jugée trop chargée et pénible à regarder. Il veut la fluidité
+d'Apple ou de Revolut.
 
 ### Alternatives
-Une bibliothèque de composants : une dépendance de plus pour un rendu commun à
+Une bibliothèque de composants : une dépendance de plus, pour un rendu commun à
 beaucoup d'autres applications.
 
 ### Consequence
-Aucune teinte Tailwind ni variante `dark:` dans un composant. Une nouvelle classe
-d'actifs demande une couleur validée à côté des quatre autres.
+Avant d'ajouter un chiffre à une page, se demander s'il n'a pas sa place dans un
+panneau. Aucune teinte Tailwind ni variante `dark:` de couleur dans un composant.
+Une nouvelle classe d'actifs demande une couleur vérifiée pour les daltoniens à côté
+des quatre autres.
 
 ## Pas de correspondances de titres écrites dans le code
 

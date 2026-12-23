@@ -41,10 +41,10 @@ export function FileDrop({ onFiles }: { onFiles: (files: File[]) => void }) {
 
   if (!over) return null
   return (
-    <div className="fixed inset-0 z-50 p-4 bg-ground/90 pointer-events-none">
-      <div className="h-full rounded-2xl border-2 border-dashed border-ink flex flex-col items-center justify-center gap-2">
+    <div className="fixed inset-0 z-50 p-5 glass appear pointer-events-none">
+      <div className="h-full rounded-[2rem] border-2 border-dashed border-accent flex flex-col items-center justify-center gap-2">
         <Icon name="file" className="w-12 h-12" />
-        <p className="text-2xl font-semibold">Dépose tes relevés pour les importer</p>
+        <p className="text-2xl font-semibold tracking-tight">Dépose tes relevés pour les importer</p>
       </div>
     </div>
   )

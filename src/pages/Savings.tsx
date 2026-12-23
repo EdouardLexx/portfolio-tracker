@@ -4,13 +4,21 @@ import type { ImportOutcome } from '../hooks/usePortfolio'
 import type { SavingsBalance } from '../parsers/savingsManual'
 import { isOpeningBalance, savingsBalance } from '../parsers/savingsManual'
 import { MovementForm } from '../components/entry/MovementForm'
-import { BigEUR } from '../components/ui/BigEUR'
 import { Field } from '../components/ui/Form'
+import { Hero, Pill } from '../components/ui/Hero'
+import { Icon } from '../components/ui/Icon'
 import { LineList } from '../components/ui/LineList'
-import { Fact, Facts, Section } from '../components/ui/Section'
-import { toneOf } from '../utils/tone'
+import { IconDisc } from '../components/ui/Row'
+import { Sheet } from '../components/ui/Sheet'
+import { useCloseSheet } from '../components/ui/sheetContext'
 import { formatDate, localToday } from '../utils/dates'
-import { formatEUR, formatHolding, formatNumber, formatSignedEUR, hiddenInput } from '../utils/formatters'
+import {
+  formatEUR,
+  formatHolding,
+  formatNumber,
+  formatSignedEUR,
+  hiddenInput,
+} from '../utils/formatters'
 import { parseDecimalInput } from '../utils/input'
 
 interface SavingsPageProps {
@@ -27,6 +35,8 @@ interface SavingsPageProps {
   removeTransaction: (id: string) => void
 }
 
+type Panel = 'savings-in' | 'savings-out' | 'balance' | 'opening' | 'cash-in' | 'cash-out'
+
 export function SavingsPage({
   transactions,
   savings,
@@ -36,124 +46,108 @@ export function SavingsPage({
   setSavingsBalance,
   removeTransaction,
 }: SavingsPageProps) {
+  const [panel, setPanel] = useState<Panel | null>(null)
   const rows = transactions.filter((t) => t.account === 'savings')
-  const interestRows = rows.filter((t) => t.interestEUR != null)
   // A statement carries its own interest lines; a hand-typed balance is only
   // needed when no statement has been imported.
-  const fromStatement = interestRows.length > 0
-  const { paidInEUR, interestEUR, balanceEUR } = savingsBalance(rows, savings)
-
+  const fromStatement = rows.some((t) => t.interestEUR != null)
+  const { interestEUR, balanceEUR } = savingsBalance(rows, savings)
   const moves = transactions.filter((t) => t.account === 'cash')
   const cash = moves.reduce((s, t) => s + t.amountEUR, 0)
+  const close = () => setPanel(null)
+
+  const action = (id: Panel, label: string, icon: 'add' | 'minus' | 'refresh') => (
+    <button onClick={() => setPanel(id)} className="btn btn-small min-h-11! flex-1">
+      <Icon name={icon} className="w-4.5 h-4.5" />
+      {label}
+    </button>
+  )
 
   return (
     <>
-      <div className="mb-10">
-        <h1 className="text-lg text-muted mb-1.5">Épargne</h1>
-        <p>
-          <BigEUR value={balanceEUR + cash} />
-        </p>
+      <div className="px-1 pt-1 mb-5">
+        <Hero label="Épargne" value={balanceEUR + cash}>
+          {Math.abs(interestEUR) >= 0.005 && (
+            <>
+              <Pill tone={interestEUR}>{formatSignedEUR(interestEUR)}</Pill>
+              <span className="text-[0.9375rem] text-muted">d'intérêts</span>
+            </>
+          )}
+        </Hero>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-x-12 gap-y-12 items-start">
-        <div className="space-y-8 min-w-0">
-          <Section title="Livret A">
-            <Facts className="md:grid-cols-2!">
-              <Fact
-                label="Solde"
-                value={formatEUR(balanceEUR)}
-                note={
-                  fromStatement
-                    ? "d'après ton relevé"
-                    : savings
-                      ? `saisi le ${new Date(savings.updatedAt).toLocaleDateString('fr-FR')}`
-                      : 'somme de tes versements'
-                }
-              />
-              <Fact
-                label="Intérêts reçus"
-                value={formatSignedEUR(interestEUR)}
-                tone={toneOf(interestEUR)}
-                note={`sur ${formatEUR(paidInEUR)} versés`}
-              />
-              <Fact
-                label="Taux en vigueur"
-                value={savingsRate ? `${formatNumber(savingsRate.rate)} %` : '—'}
-                note={
-                  savingsRate
-                    ? `depuis le ${formatDate(savingsRate.since)}, selon la Caisse des Dépôts`
-                    : 'indisponible pour le moment'
-                }
-              />
-            </Facts>
-          </Section>
-
-          {!fromStatement &&
-            (rows.length === 0 ? (
-              <OpeningForm addSavingsDeposit={addSavingsDeposit} />
-            ) : (
-              <BalanceForm balanceEUR={balanceEUR} setSavingsBalance={setSavingsBalance} />
-            ))}
-
-          <div>
-            <h3 className="font-semibold mb-3">Ajouter un mouvement</h3>
-            <MovementForm
-              words={{ in: 'Versement', out: 'Retrait' }}
-              onSubmit={(date, amount) => addSavingsDeposit(date, amount)}
-            />
-          </div>
-
-          {rows.length > 0 && (
-            <div>
-              <h3 className="font-semibold mb-1">Mouvements</h3>
-              {fromStatement && (
-                <p className="text-muted mb-1">
-                  Pour les mettre à jour, importe un relevé plus récent : les opérations déjà
-                  connues seront ignorées.
-                </p>
-              )}
-              <LineList
-                onRemove={removeTransaction}
-                lines={rows.map((tx) => {
-                  // Interest rows carry their amount apart: `amountEUR` is 0.
-                  const shown = tx.interestEUR ?? tx.amountEUR
-                  return {
-                    id: tx.id,
-                    title: isOpeningBalance(tx)
-                      ? 'Solde de départ'
-                      : tx.interestEUR != null
-                        ? 'Intérêts'
-                        : tx.amountEUR >= 0
-                          ? 'Versement'
-                          : 'Retrait',
-                    note: formatDate(tx.date),
-                    value: (
-                      <span className={tx.interestEUR != null ? 'text-gain' : ''}>
-                        {formatSignedEUR(shown)}
-                      </span>
-                    ),
-                    name: `le mouvement du ${formatDate(tx.date)}`,
-                  }
-                })}
-              />
+      <div className="grid lg:grid-cols-2 gap-4 lg:gap-5 items-start">
+        <section className="card">
+          <div className="flex items-center gap-3.5">
+            <IconDisc name="savings" color="var(--color-savings)" />
+            <div className="flex-1 min-w-0">
+              <h2 className="card-title">Livret A</h2>
+              <p className="text-[0.9375rem] text-muted truncate">
+                {savingsRate ? `${formatNumber(savingsRate.rate)} % par an` : 'Taux indisponible'}
+              </p>
             </div>
+            <p className="text-xl font-semibold whitespace-nowrap">{formatEUR(balanceEUR)}</p>
+          </div>
+          {rows.length === 0 ? (
+            <div className="mt-4">
+              <p className="text-muted mb-3">
+                Commence par ton solde actuel, ou importe le relevé de ton livret avec le bouton
+                Ajouter.
+              </p>
+              <button onClick={() => setPanel('opening')} className="btn btn-primary w-full">
+                Indiquer mon solde
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-2 mt-4 mb-5">
+                {action('savings-in', 'Verser', 'add')}
+                {action('savings-out', 'Retirer', 'minus')}
+                {!fromStatement && action('balance', 'Solde', 'refresh')}
+              </div>
+              <LineList
+                title="Mouvements"
+                onRemove={removeTransaction}
+                lines={rows.map((tx) => ({
+                  id: tx.id,
+                  title: isOpeningBalance(tx)
+                    ? 'Solde de départ'
+                    : tx.interestEUR != null
+                      ? 'Intérêts'
+                      : tx.amountEUR >= 0
+                        ? 'Versement'
+                        : 'Retrait',
+                  note: formatDate(tx.date),
+                  // Interest rows carry their amount apart: `amountEUR` is 0.
+                  value: (
+                    <span className={tx.interestEUR != null ? 'text-gain' : ''}>
+                      {formatSignedEUR(tx.interestEUR ?? tx.amountEUR)}
+                    </span>
+                  ),
+                  name: `le mouvement du ${formatDate(tx.date)}`,
+                }))}
+              />
+            </>
           )}
-        </div>
+        </section>
 
-        <div className="space-y-8 min-w-0">
-          <Section title="Cash">
-            <Facts className="md:grid-cols-2!">
-              <Fact label="Billets détenus" value={formatEUR(cash)} />
-            </Facts>
-          </Section>
-          <div>
-            <h3 className="font-semibold mb-3">Ajouter un mouvement</h3>
-            <MovementForm words={{ in: 'Reçu', out: 'Dépensé' }} onSubmit={addCashMovement} />
+        <section className="card">
+          <div className="flex items-center gap-3.5">
+            <IconDisc name="cash" color="var(--color-savings)" />
+            <div className="flex-1 min-w-0">
+              <h2 className="card-title">Cash</h2>
+              <p className="text-[0.9375rem] text-muted">Billets</p>
+            </div>
+            <p className="text-xl font-semibold whitespace-nowrap">{formatEUR(cash)}</p>
+          </div>
+          <div className="flex gap-2 mt-4">
+            {action('cash-in', 'Reçu', 'add')}
+            {action('cash-out', 'Dépensé', 'minus')}
           </div>
           {moves.length > 0 && (
-            <div>
-              <h3 className="font-semibold mb-1">Mouvements</h3>
+            <div className="mt-5">
               <LineList
+                title="Mouvements"
                 onRemove={removeTransaction}
                 lines={moves.map((tx) => ({
                   id: tx.id,
@@ -165,15 +159,43 @@ export function SavingsPage({
               />
             </div>
           )}
-        </div>
+        </section>
       </div>
+
+      {(panel === 'savings-in' || panel === 'savings-out') && (
+        <Sheet title="Livret A" onClose={close}>
+          <MovementForm
+            words={{ in: 'Versement', out: 'Retrait' }}
+            start={panel === 'savings-in' ? 'in' : 'out'}
+            onSubmit={(date, amount) => addSavingsDeposit(date, amount)}
+          />
+        </Sheet>
+      )}
+      {(panel === 'cash-in' || panel === 'cash-out') && (
+        <Sheet title="Cash" onClose={close}>
+          <MovementForm
+            words={{ in: 'Reçu', out: 'Dépensé' }}
+            start={panel === 'cash-in' ? 'in' : 'out'}
+            onSubmit={addCashMovement}
+          />
+        </Sheet>
+      )}
+      {panel === 'balance' && (
+        <Sheet title="Solde du Livret A" onClose={close}>
+          <BalanceForm balanceEUR={balanceEUR} setSavingsBalance={setSavingsBalance} />
+        </Sheet>
+      )}
+      {panel === 'opening' && (
+        <Sheet title="Ton solde actuel" onClose={close}>
+          <OpeningForm addSavingsDeposit={addSavingsDeposit} />
+        </Sheet>
+      )}
     </>
   )
 }
 
-function OpeningForm({
-  addSavingsDeposit,
-}: Pick<SavingsPageProps, 'addSavingsDeposit'>) {
+function OpeningForm({ addSavingsDeposit }: Pick<SavingsPageProps, 'addSavingsDeposit'>) {
+  const close = useCloseSheet()
   const [date, setDate] = useState(localToday())
   const [amount, setAmount] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -185,15 +207,13 @@ function OpeningForm({
         const value = parseDecimalInput(amount)
         if (!(value > 0)) return setError('Indique le solde actuel de ton livret.')
         const result = addSavingsDeposit(date, value, 'opening')
-        setError(result.ok ? null : result.message)
+        if (!result.ok) return setError(result.message)
+        close()
       }}
+      className="space-y-4"
     >
-      <h3 className="font-semibold">Commencer par ton solde actuel</h3>
-      <p className="text-muted mt-1 mb-3 max-w-prose">
-        Il sert de point de départ : les intérêts se mesureront à partir de là. Tu peux aussi
-        importer le relevé CSV de ton livret, avec le bouton Ajouter.
-      </p>
-      <div className="grid grid-cols-2 gap-3 max-w-md mb-4">
+      <p className="text-muted">Il sert de départ : les intérêts se mesureront à partir de là.</p>
+      <div className="grid grid-cols-2 gap-3">
         <Field label="Solde (€)">
           <input
             inputMode="decimal"
@@ -214,10 +234,10 @@ function OpeningForm({
           />
         </Field>
       </div>
-      <button type="submit" className="btn btn-primary">
+      <button type="submit" className="btn btn-primary w-full">
         Enregistrer
       </button>
-      {error && <p className="note note-bad mt-4">{error}</p>}
+      {error && <p className="note note-bad">{error}</p>}
     </form>
   )
 }
@@ -229,48 +249,40 @@ function BalanceForm({
   balanceEUR: number
   setSavingsBalance: (balanceEUR: number) => void
 }) {
+  const close = useCloseSheet()
   const [input, setInput] = useState('')
-  const [state, setState] = useState<'saved' | 'unreadable' | null>(null)
+  const [unreadable, setUnreadable] = useState(false)
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault()
         const value = parseDecimalInput(input)
-        if (!(value >= 0)) return setState('unreadable')
+        if (!(value >= 0)) return setUnreadable(true)
         setSavingsBalance(value)
-        setInput('')
-        setState('saved')
+        close()
       }}
+      className="space-y-4"
     >
-      <h3 className="font-semibold">Mettre à jour le solde</h3>
-      <p className="text-muted mt-1 mb-3 max-w-prose">
-        Recopie le solde affiché par ta banque : l'écart avec tes versements donne les intérêts.
-      </p>
-      <div className="flex gap-2 max-w-md">
+      <Field
+        label="Solde affiché par ta banque (€)"
+        hint="L'écart avec tes versements donne les intérêts."
+      >
         <input
           inputMode="decimal"
           value={input}
           onChange={(e) => {
             setInput(e.target.value)
-            setState(null)
+            setUnreadable(false)
           }}
           placeholder={formatHolding(balanceEUR)}
-          aria-label="Solde affiché par ta banque, en euros"
           className={`field ${hiddenInput()}`}
         />
-        <button type="submit" className="btn btn-primary">
-          Enregistrer
-        </button>
-      </div>
-      <p role="status" className="mt-2 empty:hidden">
-        {state === 'saved' && <span className="text-gain">Solde enregistré.</span>}
-        {state === 'unreadable' && (
-          <span className="text-loss">
-            Écris le solde affiché par ta banque, par exemple 5 100,00.
-          </span>
-        )}
-      </p>
+      </Field>
+      <button type="submit" className="btn btn-primary w-full">
+        Enregistrer
+      </button>
+      {unreadable && <p className="note note-bad">Écris un montant, par exemple 5 100,00.</p>}
     </form>
   )
 }

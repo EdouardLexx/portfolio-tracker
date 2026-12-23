@@ -22,8 +22,8 @@ Fonctionnalités réellement présentes :
 - performance TWR comparée au S&P 500 et au Nasdaq 100, convertis en euros ;
 - derniers cours connus gardés en cache, titres sans cours signalés et exclus
   des totaux, symbole Yahoo corrigeable à la main (page Données) ;
-- patrimoine en couches par classe d'actifs, séance du jour, versé et gagné
-  séparés (`src/utils/strata.ts`, `today.ts`) ; carte des positions, frais,
+- courbe du patrimoine et répartition par classe d'actifs, séance du jour,
+  versé et gagné séparés (`src/utils/strata.ts`, `today.ts`) ; carte des positions, frais,
   objectif daté, projection à 10 ans ;
 - thème clair/sombre ;
 - mode discret : masque montants et quantités, garde les pourcentages ;
@@ -51,10 +51,11 @@ Licence : **AGPL-3.0-or-later**, titulaire EdouardLexx (`LICENSE`).
 ## Tech stack
 
 - **Langage** : TypeScript (front), JavaScript (serveur `server/`).
-- **Front** : React 19, Vite 8, Tailwind CSS 4, Recharts 2.15.
+- **Front** : React 19, Vite 8, Tailwind CSS 4 ; graphiques maison
+  (`src/components/ui/SmoothChart.tsx`), aucune librairie.
 - **Back** : Node + Express 5, proxy vers Yahoo Finance (`yahoo-finance2` v4).
 - **Base de données** : aucune. Persistance = `localStorage` du navigateur.
-- **Librairies clés** : `papaparse` (CSV), `pdfjs-dist` (PDF), `recharts`.
+- **Librairies clés** : `papaparse` (CSV), `pdfjs-dist` (PDF).
 - **Outils** : `oxlint`, `tsc -b` (strict), `vitest`, `concurrently` ; Bun pour fabriquer les
   exécutables.
 - **Exécution** : Node via nvm. En développement, front sur `:5173` et API sur
@@ -201,7 +202,10 @@ affichés : vérifier avant de toucher.
   `text-muted`, `bg-surface`, `bg-sunken`, `border-line`, `text-gain`…), défini
   pour les deux thèmes dans `src/index.css`. Jamais de teinte Tailwind
   (`gray-500`) ni de variante `dark:` dans un composant.
-- Quatre couleurs vives, une par classe d'actifs (`src/utils/assetClass.ts`),
+- **Calme d'abord** : une carte = un sujet, un chiffre qui domine, trois à cinq
+  lignes. Le détail s'ouvre dans un panneau (`Sheet`), il ne s'ajoute pas à la
+  page. Listes en `Row`, cartes en `Section`, actions en `btn`.
+- Un accent bleu, et quatre couleurs, une par classe d'actifs (`src/utils/assetClass.ts`),
   jamais attribuées par rang. Vert et rouge : gains et pertes seulement,
   toujours avec le signe (`formatSignedEUR`, `toneOf`).
 - Téléphone et ordinateur comptent autant : vérifier chaque écran à 360 px et à
@@ -225,8 +229,6 @@ affichés : vérifier avant de toucher.
 
 À ne pas casser sans raison explicite :
 
-- `isAnimationActive={false}` sur tous les graphes Recharts : la version 2.15 ne
-  rend pas les formes sous React 19 quand les animations sont actives.
 - Les clés `localStorage` versionnées (`portfolio.*.v1/v2`) : les changer perd
   les données de l'utilisateur.
 - La logique de déduplication et la construction des identifiants.

@@ -22,7 +22,6 @@
     "pdfjs-dist": "^6.3.289",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "recharts": "^2.15.4",
     "tailwindcss": "^4.3.3",
     "yahoo-finance2": "^4.0.2"
   },

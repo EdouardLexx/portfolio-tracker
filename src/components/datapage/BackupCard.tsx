@@ -68,7 +68,7 @@ export function BackupCard({
     : null
 
   return (
-    <Card title="Sauvegarde">
+    <Card>
       <p className="text-muted mb-4">
         Exporte tout dans un fichier, pour le mettre à l'abri ou le passer à un autre appareil. Il
         contient tes données en clair : garde-le pour toi.

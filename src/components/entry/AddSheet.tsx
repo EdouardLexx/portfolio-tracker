@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { ImportOutcome } from '../../hooks/usePortfolio'
 import type { GoldEntry } from '../../parsers/goldManual'
-import { Icon, type IconName } from '../ui/Icon'
+import type { IconName } from '../ui/Icon'
+import { IconDisc, Row } from '../ui/Row'
 import { Sheet } from '../ui/Sheet'
 import { GoldForm } from './GoldForm'
 import { ImportZone } from './ImportZone'
@@ -9,12 +10,12 @@ import { MovementForm } from './MovementForm'
 
 type Step = 'import' | 'savings' | 'cash' | 'gold'
 
-const CHOICES: { id: Step | 'loan'; icon: IconName; label: string; note: string }[] = [
-  { id: 'import', icon: 'file', label: 'Des relevés', note: 'PDF ou CSV de ta banque ou de ton courtier' },
-  { id: 'savings', icon: 'savings', label: 'Un mouvement du Livret A', note: 'versement ou retrait' },
-  { id: 'cash', icon: 'cash', label: 'Du cash', note: 'billets reçus ou dépensés' },
-  { id: 'gold', icon: 'gold', label: "Un achat d'or", note: 'pièces, au prix payé ou au cours du jour' },
-  { id: 'loan', icon: 'loans', label: 'Un emprunt', note: 'étudiant, conso ou auto' },
+const CHOICES: { id: Step | 'loan'; icon: IconName; label: string; note: string; color: string }[] = [
+  { id: 'import', icon: 'file', label: 'Des relevés', note: 'PDF ou CSV de ta banque', color: 'var(--color-accent)' },
+  { id: 'savings', icon: 'savings', label: 'Un mouvement du Livret A', note: 'versement ou retrait', color: 'var(--color-savings)' },
+  { id: 'cash', icon: 'cash', label: 'Du cash', note: 'billets reçus ou dépensés', color: 'var(--color-savings)' },
+  { id: 'gold', icon: 'gold', label: "Un achat d'or", note: 'pièces', color: 'var(--color-gold)' },
+  { id: 'loan', icon: 'loans', label: 'Un emprunt', note: 'étudiant, conso ou auto', color: 'var(--color-crypto)' },
 ]
 
 /** One button for everything that can be added, from any page. */
@@ -43,25 +44,18 @@ export function AddSheet({
       onClose={onClose}
     >
       {!step && (
-        <ul className="divide-y divide-line -mt-2">
+        <div className="-mt-1">
           {CHOICES.map((c) => (
-            <li key={c.id}>
-              <button
-                onClick={() => (c.id === 'loan' ? onLoan() : setStep(c.id))}
-                className="group w-full flex items-center gap-4 py-3.5 text-left"
-              >
-                <Icon name={c.icon} className="w-6 h-6" />
-                <span className="flex-1 min-w-0">
-                  <span className="block font-semibold group-hover:underline underline-offset-4">
-                    {c.label}
-                  </span>
-                  <span className="block text-muted">{c.note}</span>
-                </span>
-                <Icon name="chevron" className="w-4.5 h-4.5 text-muted" />
-              </button>
-            </li>
+            <Row
+              key={c.id}
+              lead={<IconDisc name={c.icon} color={c.color} />}
+              title={c.label}
+              note={c.note}
+              onClick={() => (c.id === 'loan' ? onLoan() : setStep(c.id))}
+              chevron
+            />
           ))}
-        </ul>
+        </div>
       )}
       {step === 'import' && <ImportZone importFiles={importFiles} />}
       {step === 'savings' && (
@@ -72,7 +66,7 @@ export function AddSheet({
       )}
       {step === 'gold' && <GoldForm addGoldEntry={addGoldEntry} meltValueEUR={meltValueEUR} />}
       {step && (
-        <button onClick={() => setStep(null)} className="link mt-6">
+        <button onClick={() => setStep(null)} className="link mt-5 min-h-11">
           Ajouter autre chose
         </button>
       )}
