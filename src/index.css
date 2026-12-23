@@ -1,32 +1,284 @@
 @import "tailwindcss";
 
 /* The theme follows an explicit choice stored per browser rather than the OS
-   setting alone, so the sidebar toggle actually wins. */
+   setting alone, so the toggle actually wins. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
-  /* System fonts only: a web font would call a third party on every launch,
-     against the promise that only ticker codes leave the computer. */
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+/* Served with the app: a web font would call a third party on every launch,
+   against the promise that only ticker codes leave the computer. */
+@font-face {
+  font-family: 'Familjen Grotesk';
+  src: url('./assets/fonts/familjen-grotesk.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
 }
 
-/* Default text colour lives here rather than on every element: anything
-   without an explicit class would otherwise stay near-black in dark mode. */
-body {
-  margin: 0;
-  color: #111827;
-  background-color: #f9fafb;
+/*
+ * Every colour of the interface. Components name a role (`text-muted`,
+ * `bg-sunken`, `text-gain`), never a shade: the dark theme then only has to
+ * redefine the roles, below, and no class needs a `dark:` twin.
+ *
+ * The four asset classes are the only vivid colours. They were checked for
+ * colour-blind readers in the order of the layers (savings, gold, stocks,
+ * crypto), against both grounds.
+ */
+@theme {
+  --font-sans: 'Familjen Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-ground: #f4f6f7;
+  --color-surface: #ffffff;
+  --color-sunken: #e8edf0;
+  --color-line: #d5dce1;
+  --color-ink: #15202b;
+  --color-muted: #55636f;
+  --color-focus: #3b6fe0;
+
+  --color-gain: #0a7044;
+  --color-gain-soft: #dcefe5;
+  --color-loss: #b8322a;
+  --color-loss-soft: #f9e3e0;
+  --color-warn: #7a4d00;
+  --color-warn-soft: #fbeccb;
+
+  --color-savings: #0fa3a3;
+  --color-gold: #eda100;
+  --color-stocks: #3b6fe0;
+  --color-crypto: #d6457f;
 }
 
-.dark body {
-  color: #f3f4f6;
-  background-color: #030712;
+.dark {
+  color-scheme: dark;
+  --color-ground: #161c26;
+  --color-surface: #1f2733;
+  --color-sunken: #283240;
+  --color-line: #354152;
+  --color-ink: #edf2f5;
+  --color-muted: #a3b1be;
+  --color-focus: #7ba7f7;
+
+  --color-gain: #5fcb95;
+  --color-gain-soft: #1c3b30;
+  --color-loss: #ff9287;
+  --color-loss-soft: #4a2629;
+  --color-warn: #f2c46b;
+  --color-warn-soft: #3f3420;
+
+  --color-savings: #0fa3a3;
+  --color-gold: #bf8a06;
+  --color-stocks: #4a86f0;
+  --color-crypto: #d8569a;
 }
 
-/* Date pickers and number steppers ship black glyphs; invert them in dark. */
-.dark input[type='date']::-webkit-calendar-picker-indicator,
-.dark input[type='number']::-webkit-inner-spin-button {
-  filter: invert(1) opacity(0.6);
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    /* `.bleed` counts the scrollbar in its width. */
+    overflow-x: clip;
+    color: var(--color-ink);
+    background-color: var(--color-ground);
+    font-size: 1rem;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  button,
+  select,
+  summary,
+  label:has(input[type='file']) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  svg:focus {
+    outline: none;
+  }
+}
+
+@layer components {
+  /* A chapter of a statement: a firm rule, a title, then the content. */
+  .section {
+    border-top: 1.5px solid var(--color-ink);
+    padding-top: 0.875rem;
+    min-width: 0;
+  }
+  .section-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--color-ink);
+    background: var(--color-sunken);
+  }
+  .btn:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-sunken) 88%, var(--color-ink));
+  }
+  .btn:disabled {
+    opacity: 0.55;
+  }
+  .btn-primary {
+    color: var(--color-ground);
+    background: var(--color-ink);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-ink) 85%, var(--color-ground));
+  }
+  .btn-quiet {
+    background: transparent;
+  }
+  .btn-danger {
+    color: var(--color-loss);
+    background: var(--color-loss-soft);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color-loss-soft) 85%, var(--color-loss));
+  }
+  .btn-small {
+    min-height: 2.25rem;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.9375rem;
+  }
+  .btn-icon {
+    width: 2.75rem;
+    padding: 0;
+    flex-shrink: 0;
+  }
+  .link {
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+    text-underline-offset: 0.2em;
+  }
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  /* 16px at least: a smaller field makes an iPhone zoom in on focus. */
+  .field {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid color-mix(in oklab, var(--color-line) 70%, var(--color-muted));
+    color: var(--color-ink);
+    background: var(--color-surface);
+    font-size: 1rem;
+  }
+  .field::placeholder {
+    color: var(--color-muted);
+    opacity: 0.8;
+  }
+
+  .note {
+    border-radius: 0.5rem;
+    padding: 0.75rem 1rem;
+    background: var(--color-sunken);
+  }
+  .note-good {
+    color: var(--color-gain);
+    background: var(--color-gain-soft);
+  }
+  .note-bad {
+    color: var(--color-loss);
+    background: var(--color-loss-soft);
+  }
+  .note-warn {
+    color: var(--color-warn);
+    background: var(--color-warn-soft);
+  }
+  .tag {
+    display: inline-block;
+    border-radius: 0.25rem;
+    padding: 0.0625rem 0.4375rem;
+    font-size: 0.875rem;
+    white-space: nowrap;
+    background: var(--color-sunken);
+  }
+
+  .data {
+    width: 100%;
+    font-size: 0.9375rem;
+  }
+  .data th {
+    padding: 0 0.5rem 0.5rem;
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+    color: var(--color-muted);
+    border-bottom: 1px solid var(--color-line);
+  }
+  .data td {
+    padding: 0.625rem 0.5rem;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .data tr:last-child td {
+    border-bottom: 0;
+  }
+  .data :is(th, td):first-child {
+    padding-left: 0;
+  }
+  .data :is(th, td):last-child {
+    padding-right: 0;
+  }
+  .data .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+}
+
+/* Panels answer a tap: they come from where the thumb is. */
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet {
+    animation: sheet-up 0.18s ease-out;
+  }
+}
+
+/* Date pickers ship black glyphs; `color-scheme` above handles most of them. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* The page's gutter, and the way out of it for what runs edge to edge. */
+.page {
+  --gutter: 1rem;
+  max-width: 78rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+@media (min-width: 40rem) {
+  .page {
+    --gutter: 1.5rem;
+  }
+}
+.bleed {
+  margin-inline: calc(50% - 50vw);
 }

@@ -34,6 +34,31 @@ export function formatEUR(value: number): string {
   }).format(value)
 }
 
+/** Whole euros, where cents would claim a precision the figure does not have. */
+export function formatRoundEUR(value: number): string {
+  // `+ 0`: a few cents below zero would otherwise read "-0 €".
+  return `${discreet ? MASK : formatNumber(Math.round(value) + 0, 0)} €`
+}
+
+const sign = (value: number) => (value > 0 ? '+' : value < 0 ? '−' : '')
+
+/** A gain or a loss: the sign is always there, colour alone would not do. */
+export function formatSignedEUR(value: number): string {
+  // Half a cent either way is written zero, and zero has no sign.
+  const cents = Math.round(value * 100) / 100
+  return `${discreet ? '' : sign(cents)}${formatEUR(Math.abs(cents))}`
+}
+
+export function formatSignedRoundEUR(value: number): string {
+  const euros = Math.round(value)
+  return `${discreet ? '' : sign(euros)}${formatRoundEUR(Math.abs(euros))}`
+}
+
+export function formatSignedPercent(value: number, decimals = 2): string {
+  const rounded = Number(value.toFixed(decimals))
+  return `${sign(rounded)}${formatNumber(Math.abs(rounded), decimals)} %`
+}
+
 /**
  * Share counts are whole numbers; crypto holdings are not. Show just enough
  * decimals to keep a fraction of a coin meaningful.
@@ -85,31 +110,9 @@ export function formatCompactNumber(value: number): string {
 export function formatCompactEUR(value: number): string {
   if (discreet) return `${MASK} €`
   const fr = (n: number, decimals: number) =>
-    new Intl.NumberFormat('fr-FR', {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    }).format(n)
+    new Intl.NumberFormat('fr-FR', { maximumFractionDigits: decimals }).format(n)
 
   if (Math.abs(value) >= 1e6) return `${fr(value / 1e6, 2)} M €`
   if (Math.abs(value) >= 1e3) return `${fr(value / 1e3, 1)} k €`
-  return formatEUR(value)
-}
-
-/**
- * Black or white, whichever reads better on `hex`. Account colours range from
- * dark blue to bright amber, so a fixed white would fail on the light ones.
- */
-export function readableTextOn(hex: string): string {
-  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim())
-  if (!m) return '#ffffff'
-  const n = parseInt(m[1], 16)
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
-    const c = v / 255
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
-  })
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-  // Contrast against white vs against near-black, whichever is higher.
-  return (1.05 / (luminance + 0.05)) > ((luminance + 0.05) / 0.05)
-    ? '#ffffff'
-    : '#111827'
+  return formatRoundEUR(value)
 }

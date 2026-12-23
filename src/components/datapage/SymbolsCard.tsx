@@ -75,7 +75,7 @@ export function SymbolsCard({
     if (!failure) setEditing(null)
   }
 
-  const badge = 'text-xs px-2 py-0.5 rounded-full whitespace-nowrap'
+  const badge = 'text-[0.9375rem] px-2 py-0.5 rounded-full whitespace-nowrap'
   return (
     <Card
       title="Cours de tes titres"
@@ -83,13 +83,13 @@ export function SymbolsCard({
         <button
           onClick={() => setOpen(!open)}
           aria-expanded={open}
-          className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+          className="link"
         >
           {open ? 'Réduire' : `Voir les ${lines.length} titres`}
         </button>
       }
     >
-      <p className="text-sm text-gray-500 dark:text-gray-400">
+      <p className="text-muted">
         {toCheck
           ? `${toCheck} titre${toCheck > 1 ? 's' : ''} à vérifier. Si le cours manque ou n'est pas le bon, indique son symbole Yahoo Finance (celui de l'adresse de sa page, par exemple « AIR.PA »).`
           : 'Chaque titre a trouvé son cours sur Yahoo Finance. Si un prix te paraît faux, tu peux changer le symbole utilisé.'}
@@ -98,27 +98,27 @@ export function SymbolsCard({
       </p>
 
       {shown.length > 0 && (
-        <ul className="mt-4 divide-y divide-gray-100 dark:divide-gray-800">
+        <ul className="mt-4 divide-y divide-line">
           {shown.map((l) => (
-            <li key={l.key} className="py-2.5 text-sm">
+            <li key={l.key} className="py-2.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="font-medium text-gray-900 dark:text-gray-100">{l.name}</span>
-                <span className="text-xs text-gray-500 dark:text-gray-400">{l.key}</span>
-                <span className="text-gray-600 dark:text-gray-300">
+                <span className="font-medium text-ink">{l.name}</span>
+                <span className="text-[0.9375rem] text-muted">{l.key}</span>
+                <span className="text-muted">
                   → {l.info ? `${l.info.symbol} (${l.info.name})` : (l.ticker ?? 'aucun symbole')}
                 </span>
                 {!l.priced && (
-                  <span className={`${badge} bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200`}>
+                  <span className={`${badge} bg-warn-soft text-warn`}>
                     sans cours
                   </span>
                 )}
                 {l.info?.byName && !l.info.manual && (
-                  <span className={`${badge} bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200`}>
+                  <span className={`${badge} bg-warn-soft text-warn`}>
                     trouvé par son nom, à vérifier
                   </span>
                 )}
                 {l.info?.manual && (
-                  <span className={`${badge} bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300`}>
+                  <span className={`${badge} bg-sunken text-ink`}>
                     choisi par toi
                   </span>
                 )}
@@ -128,7 +128,7 @@ export function SymbolsCard({
                     setValue(l.ticker ?? '')
                     setError(null)
                   }}
-                  className="ml-auto text-blue-600 dark:text-blue-400 hover:underline"
+                  className="ml-auto link"
                 >
                   Modifier
                 </button>
@@ -149,12 +149,12 @@ export function SymbolsCard({
                     placeholder="ex. AIR.PA"
                     autoCapitalize="characters"
                     spellCheck={false}
-                    className="w-40 px-3 py-1.5 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900"
+                    className="w-40 field"
                   />
                   <button
                     type="submit"
                     disabled={busy || !value.trim()}
-                    className="px-3 py-1.5 rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 disabled:opacity-50"
+                    className="btn btn-small btn-primary disabled:opacity-50"
                   >
                     {busy ? 'Vérification…' : 'Utiliser ce symbole'}
                   </button>
@@ -163,7 +163,7 @@ export function SymbolsCard({
                       type="button"
                       disabled={busy}
                       onClick={() => save(l.key, l.info!.symbol)}
-                      className="px-3 py-1.5 rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+                      className="btn btn-small btn-quiet"
                     >
                       C'est le bon
                     </button>
@@ -173,12 +173,12 @@ export function SymbolsCard({
                       type="button"
                       disabled={busy}
                       onClick={() => save(l.key, '')}
-                      className="px-3 py-1.5 rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+                      className="btn btn-small btn-quiet"
                     >
                       Revenir au choix automatique
                     </button>
                   )}
-                  {error && <p className="w-full text-red-600 dark:text-red-400">{error}</p>}
+                  {error && <p className="w-full text-loss">{error}</p>}
                 </form>
               )}
             </li>

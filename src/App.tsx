@@ -1,442 +1,417 @@
-import { useState } from 'react'
-import { usePortfolio, type Scope } from './hooks/usePortfolio'
-import { useTheme } from './hooks/useTheme'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { usePortfolio, type ImportOutcome, type Scope } from './hooks/usePortfolio'
 import { useDiscreet } from './hooks/useDiscreet'
-import { ACCOUNTS, SAVINGS_KINDS } from './types'
-import { WealthPage } from './pages/Wealth'
-import { InvestmentsPage } from './pages/Investments'
+import { useGoal } from './hooks/useGoal'
+import { useRoute } from './hooks/useRoute'
+import { useTheme } from './hooks/useTheme'
+import { ACCOUNTS, SAVINGS_KINDS, type Position } from './types'
 import { DataPage } from './pages/Data'
 import { GoldPage } from './pages/Gold'
-import { SavingsPage } from './pages/Savings'
+import { InvestmentsPage } from './pages/Investments'
 import { LoansPage } from './pages/Loans'
-import { formatSyncTime } from './utils/dates'
+import { SavingsPage } from './pages/Savings'
+import { WealthPage } from './pages/Wealth'
 import { DriveIcon } from './components/DriveIcon'
-import { SyncPrompt } from './components/SyncPrompt'
+import { AddSheet } from './components/entry/AddSheet'
+import { FileDrop } from './components/entry/FileDrop'
+import { PositionSheet } from './components/PositionSheet'
 import { PriceNotice, PriceTime } from './components/PriceStatus'
+import { BottomNav, TopNav } from './components/shell/Navigation'
+import { SearchSheet } from './components/shell/SearchSheet'
+import { Welcome } from './components/shell/Welcome'
+import { SyncPrompt } from './components/SyncPrompt'
+import { Outcome } from './components/ui/Form'
+import { Icon } from './components/ui/Icon'
+import { formatSyncTime } from './utils/dates'
+import { dayMoves } from './utils/today'
 
 // AGPL §13: a modified version offered to users must point to its own source.
 const SOURCE_URL = 'https://github.com/EdouardLexx/portfolio-tracker'
 
-type Tab = 'wealth' | 'investments' | 'gold' | 'savings' | 'loans' | 'data'
-
-/** `short` is for the bar at the bottom of a phone, six across. */
-const TABS: { id: Tab; label: string; short?: string; icon: string }[] = [
-  { id: 'wealth', label: 'Patrimoine', icon: '◈' },
-  { id: 'investments', label: 'Investissements', short: 'Invest.', icon: '▤' },
-  { id: 'gold', label: 'Or', icon: '◉' },
-  { id: 'savings', label: 'Épargne', icon: '▬' },
-  { id: 'loans', label: 'Emprunts', icon: '⊖' },
-  { id: 'data', label: 'Données', icon: '⛁' },
-]
-
 export default function App() {
-  const [tab, setTab] = useState<Tab>('wealth')
+  const { page, go } = useRoute()
   const [scope, setScope] = useState<Scope>('all')
-  const { isDark, toggle } = useTheme()
+  const { isDark, toggle: toggleTheme } = useTheme()
   const { discreet, toggle: toggleDiscreet } = useDiscreet()
+  const { goal, setGoal } = useGoal()
+  const [panel, setPanel] = useState<'add' | 'search' | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [dropped, setDropped] = useState<ImportOutcome | null>(null)
 
-  const {
-    allTransactions,
-    transactions,
-    wealthTransactions,
-    positions,
-    allPositions,
-    summary,
-    history,
-    spHistory,
-    ndxHistory,
-    fxHistory,
-    rates,
-    symbols,
-    imports,
-    accountsPresent,
-    unresolvedIsins,
-    prices,
-    importFiles,
-    addGoldEntry,
-    addSavingsDeposit,
-    addCashMovement,
-    setSavingsBalance,
-    savings,
-    savingsRate,
-    loans,
-    saveLoan,
-    removeLoan,
-    removeTransaction,
-    removeTransactionsAt,
-    setLineSymbol,
-    meltValueEUR,
-    goldSpotUSD,
-    exportBackup,
-    restoreBackup,
-    drive,
-    resetData,
-  } = usePortfolio(scope)
+  const p = usePortfolio(scope)
+  const { drive, prices, importFiles, allPositions, currentTransactions, quotes } = p
+  const empty = !p.allTransactions.length && !p.loans.length
+
+  const wealthDay = useMemo(
+    () => dayMoves(allPositions, quotes, currentTransactions),
+    [allPositions, quotes, currentTransactions]
+  )
+  const scopeDay = useMemo(
+    () => dayMoves(p.positions, quotes, p.transactions),
+    [p.positions, quotes, p.transactions]
+  )
 
   // Only offer scopes that actually hold something, plus the combined view.
-  const scopes: { id: Scope; label: string; color?: string }[] = [
-    { id: 'all', label: 'Tous les comptes' },
+  const scopes: { id: Scope; label: string }[] = [
+    { id: 'all', label: 'Tout' },
     ...ACCOUNTS.filter(
-      (a) => !SAVINGS_KINDS.includes(a.kind) && accountsPresent.includes(a.kind)
-    ).map((a) => ({
-      id: a.kind as Scope,
-      label: a.shortLabel,
-      color: a.color,
-    })),
+      (a) => !SAVINGS_KINDS.includes(a.kind) && p.accountsPresent.includes(a.kind)
+    ).map((a) => ({ id: a.kind as Scope, label: a.shortLabel })),
   ]
 
-  // Always at hand, top left: one click connects, reconnects or syncs.
+  const open = useCallback((position: Position) => setSelected(position.key), [])
+  const close = useCallback(() => setPanel(null), [])
+  const detail = selected ? allPositions.find((x) => x.key === selected) : undefined
+
+  const importDropped = useCallback(
+    async (files: File[]) => {
+      setPanel(null)
+      setDropped({ ok: true, added: 0, warnings: [], message: 'Lecture des fichiers…' })
+      setDropped(
+        await importFiles(files).catch((err: unknown) => ({
+          ok: false,
+          warnings: [],
+          message: err instanceof Error ? err.message : 'Lecture des fichiers impossible.',
+        }))
+      )
+    },
+    [importFiles]
+  )
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSelected(null)
+        setPanel((now) => (now === 'search' ? null : 'search'))
+      }
+    }
+    // The back button leaves nothing open over the page it goes to.
+    const onPage = () => {
+      setPanel(null)
+      setSelected(null)
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('hashchange', onPage)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('hashchange', onPage)
+    }
+  }, [])
+
   const syncShown = drive.status !== 'unavailable'
   const syncLabel =
     drive.status === 'off'
       ? 'Connecter Google Drive'
       : drive.status === 'syncing'
         ? 'Synchronisation…'
-        : drive.pending && drive.status !== 'error'
-          ? 'Modifications à envoyer'
-          : drive.status === 'synced'
-          ? `Synchronisé ${formatSyncTime(drive.lastSyncAt)}`
-          : drive.status === 'error'
-            ? 'Erreur de synchro, réessayer'
-            : 'Se reconnecter à Drive'
-  const syncTone =
-    drive.status === 'error'
-      ? 'text-red-600 dark:text-red-400'
-      : drive.status === 'signed-out' || drive.pending
-        ? 'text-amber-700 dark:text-amber-400'
-        : 'text-gray-600 dark:text-gray-400'
+        : drive.status === 'error'
+          ? 'Erreur de synchro, réessayer'
+          : drive.pending
+            ? 'Modifications à envoyer sur Drive'
+            : drive.status === 'synced'
+              ? `Synchronisé ${formatSyncTime(drive.lastSyncAt)}`
+              : 'Se reconnecter à Drive'
+  const syncAlert =
+    drive.status === 'error' || drive.status === 'signed-out' || (syncShown && drive.pending)
 
-  const loadingPage = (
-    <div className="py-24 text-center">
-      <div className="w-10 h-10 border-3 border-gray-200 dark:border-gray-700 border-t-blue-500 rounded-full animate-spin mx-auto mb-4" />
-      <p className="text-gray-500 dark:text-gray-400">Lecture des cours…</p>
-    </div>
-  )
+  const discreetLabel = discreet ? 'Afficher les montants' : 'Masquer les montants'
+  const themeLabel = isDark ? 'Passer en clair' : 'Passer en sombre'
 
-  function renderTab() {
-    // Without a single price yet, a total would only show what is missing.
-    if (prices.pending && (tab === 'wealth' || tab === 'investments')) return loadingPage
-
-    if (tab === 'wealth') {
-      return (
-        <WealthPage
-          transactions={wealthTransactions}
-          positions={allPositions}
-          history={history}
-          fxHistory={fxHistory}
-          rates={rates}
-          symbols={symbols}
-          loans={loans}
-          onOpenInvestments={() => setTab('investments')}
-        />
-      )
-    }
-
-    if (tab === 'gold') {
-      return (
-        <GoldPage
-          transactions={allTransactions}
-          positions={allPositions}
-          goldSpotUSD={goldSpotUSD}
-          usdRate={rates.USD}
-          meltValueEUR={meltValueEUR}
-          addGoldEntry={addGoldEntry}
-          removeTransaction={removeTransaction}
-        />
-      )
-    }
-
-    if (tab === 'savings') {
+  function renderPage() {
+    if (page === 'epargne') {
       return (
         <SavingsPage
-          transactions={allTransactions}
-          savings={savings}
-          savingsRate={savingsRate}
-          addSavingsDeposit={addSavingsDeposit}
-          addCashMovement={addCashMovement}
-          setSavingsBalance={setSavingsBalance}
-          removeTransaction={removeTransaction}
+          transactions={p.allTransactions}
+          savings={p.savings}
+          savingsRate={p.savingsRate}
+          addSavingsDeposit={p.addSavingsDeposit}
+          addCashMovement={p.addCashMovement}
+          setSavingsBalance={p.setSavingsBalance}
+          removeTransaction={p.removeTransaction}
         />
       )
     }
-
-    if (tab === 'loans') {
-      return <LoansPage loans={loans} saveLoan={saveLoan} removeLoan={removeLoan} />
+    if (page === 'or') {
+      return (
+        <GoldPage
+          transactions={p.allTransactions}
+          positions={allPositions}
+          goldSpotUSD={p.goldSpotUSD}
+          usdRate={p.rates.USD}
+          meltValueEUR={p.meltValueEUR}
+          addGoldEntry={p.addGoldEntry}
+          removeTransaction={p.removeTransaction}
+          onSelect={open}
+        />
+      )
     }
-
-    if (tab === 'data') {
+    if (page === 'emprunts') {
+      return <LoansPage loans={p.loans} saveLoan={p.saveLoan} removeLoan={p.removeLoan} />
+    }
+    if (page === 'donnees') {
       return (
         <DataPage
-          transactions={allTransactions}
+          transactions={p.allTransactions}
           positions={allPositions}
-          imports={imports}
-          symbols={symbols}
-          unresolvedIsins={unresolvedIsins}
+          imports={p.imports}
+          symbols={p.symbols}
+          unresolvedIsins={p.unresolvedIsins}
           importFiles={importFiles}
-          removeTransactionsAt={removeTransactionsAt}
-          setLineSymbol={setLineSymbol}
-          exportBackup={exportBackup}
-          restoreBackup={restoreBackup}
+          removeTransactionsAt={p.removeTransactionsAt}
+          setLineSymbol={p.setLineSymbol}
+          exportBackup={p.exportBackup}
+          restoreBackup={p.restoreBackup}
           drive={drive}
-          resetData={resetData}
+          resetData={p.resetData}
         />
       )
     }
 
-    if (!summary) {
+    if (empty || (page === 'placements' && !p.summary && scope === 'all')) {
+      return <Welcome importFiles={importFiles} drive={drive} onAdd={() => setPanel('add')} />
+    }
+    // Without a single price yet, a total would only show what is missing.
+    if (prices.pending) {
       return (
-        <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-8 text-center shadow-sm">
-          <p className="text-gray-700 dark:text-gray-300 font-medium mb-2">
-            Aucune position
-          </p>
-          <p className="text-gray-500 dark:text-gray-400 text-sm mb-4">
-            {scope === 'all'
-              ? 'Importe un relevé pour commencer.'
-              : 'Ce compte ne contient aucune position.'}
-          </p>
-          <button
-            onClick={() => setTab('data')}
-            className="px-4 py-2 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 rounded-lg text-sm hover:bg-gray-800 dark:hover:bg-gray-200"
-          >
-            Aller aux données
+        <p role="status" className="py-24 text-center text-lg text-muted">
+          Lecture des cours…
+        </p>
+      )
+    }
+    if (page === 'placements' && p.summary) {
+      return (
+        <InvestmentsPage
+          scope={scope}
+          scopes={scopes}
+          onScope={setScope}
+          summary={p.summary}
+          positions={p.positions}
+          transactions={p.transactions}
+          market={p.marketHistory}
+          spHistory={p.spHistory}
+          ndxHistory={p.ndxHistory}
+          day={scopeDay}
+          onSelect={open}
+        />
+      )
+    }
+    if (page === 'placements') {
+      return (
+        <div>
+          <p className="mb-4">Ce compte ne contient plus rien.</p>
+          <button onClick={() => setScope('all')} className="btn">
+            Voir tous les comptes
           </button>
         </div>
       )
     }
-
     return (
-      <InvestmentsPage
-        scope={scope}
-        summary={summary}
-        positions={positions}
-        history={history}
-        spHistory={spHistory}
-        ndxHistory={ndxHistory}
-        fxHistory={fxHistory}
-        rates={rates}
-        symbols={symbols}
-        transactions={transactions}
-        onSelectAccount={(account) => setScope(account)}
+      <WealthPage
+        transactions={p.wealthTransactions}
+        positions={allPositions}
+        market={p.marketHistory}
+        loans={p.loans}
+        day={wealthDay}
+        goal={goal}
+        setGoal={setGoal}
+        onSelect={open}
+        go={go}
       />
     )
   }
 
-  const navButton = (t: (typeof TABS)[number]) => (
-    <button
-      key={t.id}
-      onClick={() => setTab(t.id)}
-      aria-current={tab === t.id ? 'page' : undefined}
-      className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm transition-colors text-left ${
-        tab === t.id
-          ? 'bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-medium'
-          : 'text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100'
-      }`}
-    >
-      <span aria-hidden className="w-4 text-center opacity-60">{t.icon}</span>
-      <span className="flex-1">{t.label}</span>
-      {t.id === 'data' && unresolvedIsins.length > 0 && (
-        <span className="bg-amber-100 dark:bg-amber-900 text-amber-700 dark:text-amber-300 text-xs px-1.5 py-0.5 rounded-full">
-          {unresolvedIsins.length}
-        </span>
-      )}
-    </button>
-  )
-
-  const discreetLabel = discreet ? 'Afficher les montants' : 'Mode discret'
-  const themeLabel = isDark ? 'Mode clair' : 'Mode sombre'
+  const nav = { page, go, alert: prices.unpriced.length > 0 && !prices.loading }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-950">
-      <div className="flex">
-        <aside className="hidden md:flex flex-col w-56 shrink-0 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 min-h-screen px-3 py-6 sticky top-0 h-screen">
-          <div className="px-3 mb-8">
-            <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">
-              Portefeuille
-            </h1>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-              {accountsPresent.length} compte
-              {accountsPresent.length > 1 ? 's' : ''}
-            </p>
-            <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
-              {rates.USD
-                ? `EUR/USD ${rates.USD.toFixed(4)}`
-                : 'positions en euros'}
-            </p>
-            {syncShown && (
-              <button
-                onClick={drive.syncNow}
-                disabled={drive.status === 'syncing'}
-                title="Synchroniser avec Google Drive"
-                className={`mt-3 -mx-1 w-[calc(100%+0.5rem)] flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 text-xs text-left transition-colors hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-60 ${syncTone}`}
-              >
-                <DriveIcon className={`w-4 h-4 shrink-0 ${drive.status === 'syncing' ? 'animate-pulse' : ''}`} />
-                <span className="truncate">{syncLabel}</span>
-              </button>
-            )}
-          </div>
+    <div className="min-h-dvh flex flex-col">
+      <a
+        href="#contenu"
+        onClick={(e) => {
+          // The address after `#` is the page: only move the focus.
+          e.preventDefault()
+          document.getElementById('contenu')?.focus()
+        }}
+        className="btn btn-primary absolute left-2 -top-20 focus:top-2 z-50"
+      >
+        Aller au contenu
+      </a>
 
-          <nav className="flex flex-col gap-1">
-            {TABS.map((t) => navButton(t))}
-          </nav>
-
+      <header className="sticky top-0 z-30 bg-ground/95 backdrop-blur-sm border-b border-line">
+        <div className="page w-full flex items-center h-14 lg:h-16">
           <button
-            onClick={toggleDiscreet}
-            aria-pressed={discreet}
-            className={`mt-auto flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100 transition-colors`}
+            onClick={() => go('patrimoine')}
+            className="flex items-center gap-2.5 mr-auto lg:mr-6 min-h-11 text-lg font-semibold"
           >
-            <span className="w-4 text-center opacity-60">
-              {discreet ? '◍' : '◌'}
-            </span>
-            <span>{discreetLabel}</span>
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="w-7 h-7" />
+            <span className="lg:hidden xl:inline">Portefeuille</span>
           </button>
-
-          <button
-            onClick={toggle}
-            className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
-          >
-            <span className="w-4 text-center opacity-60">
-              {isDark ? '☀' : '☾'}
-            </span>
-            <span>{themeLabel}</span>
-          </button>
-        </aside>
-
-        <div className="flex-1 min-w-0">
-          {/* On a phone: tools on top, pages at the bottom, all in sight. */}
-          <div className="md:hidden sticky top-0 z-30 flex items-center gap-1 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 pl-4 pr-2 py-1.5">
-            <span className="mr-auto text-base font-bold text-gray-900 dark:text-gray-100">
-              Portefeuille
-            </span>
-            {syncShown && (
-              <button
-                onClick={drive.syncNow}
-                disabled={drive.status === 'syncing'}
-                className={`w-10 h-10 flex items-center justify-center disabled:opacity-60 ${syncTone}`}
-                title={syncLabel}
-                aria-label={syncLabel}
-              >
-                <DriveIcon className={`w-5 h-5 ${drive.status === 'syncing' ? 'animate-pulse' : ''}`} />
-              </button>
-            )}
+          <TopNav {...nav} />
+          <div className="flex items-center lg:ml-auto -mr-2">
+            {p.allTransactions.length > 0 && <PriceTime prices={prices} />}
+            <button
+              onClick={() => setPanel('search')}
+              aria-label="Rechercher"
+              title="Rechercher (Ctrl K)"
+              className="btn btn-quiet btn-icon"
+            >
+              <Icon name="search" />
+            </button>
             <button
               onClick={toggleDiscreet}
               aria-pressed={discreet}
-              className="w-10 h-10 text-lg text-gray-600 dark:text-gray-300"
+              aria-label="Masquer les montants"
               title={discreetLabel}
-              aria-label={discreetLabel}
+              className="btn btn-quiet btn-icon"
             >
-              {discreet ? '◍' : '◌'}
+              <Icon name={discreet ? 'eyeOff' : 'eye'} />
             </button>
             <button
-              onClick={toggle}
-              className="w-10 h-10 text-lg text-gray-600 dark:text-gray-300"
-              title={themeLabel}
+              onClick={toggleTheme}
               aria-label={themeLabel}
+              title={themeLabel}
+              className="btn btn-quiet btn-icon hidden! lg:inline-flex!"
             >
-              {isDark ? '☀' : '☾'}
+              <Icon name={isDark ? 'sun' : 'moon'} />
+            </button>
+            {syncShown && (
+              <button
+                onClick={drive.syncNow}
+                disabled={drive.status === 'syncing'}
+                aria-label={syncLabel}
+                title={syncLabel}
+                className="btn btn-quiet btn-icon relative"
+              >
+                <DriveIcon
+                  className={`w-5 h-5 ${drive.status === 'syncing' ? 'motion-safe:animate-pulse' : ''}`}
+                />
+                {syncAlert && (
+                  <span
+                    className={`absolute top-2 right-2 w-2 h-2 rounded-full ${
+                      drive.status === 'error' ? 'bg-loss' : 'bg-gold'
+                    }`}
+                  />
+                )}
+              </button>
+            )}
+            <button
+              onClick={() => setPanel('add')}
+              className="btn btn-small btn-primary ml-2 mr-2 hidden! lg:inline-flex!"
+            >
+              <Icon name="add" className="w-4.5 h-4.5" />
+              Ajouter
             </button>
           </div>
-
-          <div className="max-w-[1500px] mx-auto px-4 sm:px-6 pt-6 md:pt-8 pb-28 md:pb-8">
-            <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
-                {TABS.find((t) => t.id === tab)?.label}
-              </h2>
-              {allTransactions.length > 0 && <PriceTime prices={prices} />}
-
-              {/* The account filter only makes sense where several accounts
-                  are shown side by side. */}
-              {tab === 'investments' && (
-                <div className="flex flex-wrap gap-1 bg-gray-100 dark:bg-gray-800 rounded-lg p-1 w-full xl:w-auto">
-                  {scopes.map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => setScope(s.id)}
-                      className={`px-3 py-1.5 text-sm whitespace-nowrap rounded-md transition-colors flex items-center gap-2 ${
-                        scope === s.id
-                          ? 'bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 shadow-sm font-medium'
-                          : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100'
-                      }`}
-                    >
-                      {s.color && (
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: s.color }}
-                        />
-                      )}
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </header>
-
-            {allTransactions.length > 0 && tab !== 'loans' && (
-              <PriceNotice prices={prices} onFix={() => setTab('data')} />
-            )}
-
-            {renderTab()}
-
-            <footer className="mt-10 pt-4 border-t border-gray-200 dark:border-gray-800 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-400 dark:text-gray-500">
-              <span>
-                Version {__APP_VERSION__} · © 2026 EdouardLexx · logiciel libre, fourni sans garantie
-              </span>
-              <a
-                href={SOURCE_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                Code source (AGPL-3.0)
-              </a>
-              <a
-                href={`${import.meta.env.BASE_URL}THIRD_PARTY_LICENSES.txt`}
-                target="_blank"
-                className="underline hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                Licences des composants
-              </a>
-              <a
-                href={`${import.meta.env.BASE_URL}confidentialite.html`}
-                target="_blank"
-                className="underline hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                Confidentialité
-              </a>
-            </footer>
-          </div>
         </div>
-      </div>
-      <nav
-        aria-label="Pages"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 grid grid-cols-6 bg-white dark:bg-gray-900 border-t border-gray-200 dark:border-gray-800 pb-[env(safe-area-inset-bottom)]"
-      >
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => {
-              setTab(t.id)
-              window.scrollTo(0, 0)
-            }}
-            aria-label={t.label}
-            aria-current={tab === t.id ? 'page' : undefined}
-            className={`relative flex flex-col items-center gap-0.5 pt-2 pb-1.5 text-[11px] leading-tight ${
-              tab === t.id
-                ? 'text-blue-700 dark:text-blue-300 font-medium'
-                : 'text-gray-600 dark:text-gray-400'
-            }`}
+      </header>
+
+      <main id="contenu" tabIndex={-1} className="page w-full flex-1 pt-6 lg:pt-10 pb-10 outline-none">
+        {p.allTransactions.length > 0 && page !== 'emprunts' && (
+          <PriceNotice prices={prices} onFix={() => go('donnees')} />
+        )}
+        {renderPage()}
+      </main>
+
+      <footer className="page w-full pt-5 pb-28 lg:pb-8 text-[0.9375rem] text-muted">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-5">
+          <span>
+            Version {__APP_VERSION__}, © 2026 EdouardLexx, logiciel libre fourni sans garantie
+          </span>
+          <a href={SOURCE_URL} target="_blank" rel="noreferrer" className="link">
+            Code source (AGPL-3.0)
+          </a>
+          <a
+            href={`${import.meta.env.BASE_URL}THIRD_PARTY_LICENSES.txt`}
+            target="_blank"
+            className="link"
           >
-            <span aria-hidden className="text-lg leading-none">
-              {t.icon}
-            </span>
-            {t.short ?? t.label}
-            {t.id === 'data' && unresolvedIsins.length > 0 && (
-              <span className="absolute top-1 right-3 w-2 h-2 rounded-full bg-amber-500" />
+            Licences des composants
+          </a>
+          <a href={`${import.meta.env.BASE_URL}confidentialite.html`} target="_blank" className="link">
+            Confidentialité
+          </a>
+        </div>
+      </footer>
+
+      <BottomNav
+        {...nav}
+        onAdd={() => setPanel('add')}
+        tools={(done) => (
+          <div className="grid gap-2">
+            <button onClick={toggleTheme} className="btn justify-start!">
+              <Icon name={isDark ? 'sun' : 'moon'} />
+              {themeLabel}
+            </button>
+            {syncShown && (
+              <button
+                onClick={() => {
+                  done()
+                  drive.syncNow()
+                }}
+                disabled={drive.status === 'syncing'}
+                className="btn justify-start!"
+              >
+                <DriveIcon className="w-5 h-5" />
+                {syncLabel}
+              </button>
             )}
-          </button>
-        ))}
-      </nav>
-      {syncShown && <SyncPrompt drive={drive} />}
+          </div>
+        )}
+      />
+
+      {panel === 'add' && (
+        <AddSheet
+          onClose={close}
+          onLoan={() => {
+            close()
+            go('emprunts')
+          }}
+          importFiles={importFiles}
+          addSavingsDeposit={p.addSavingsDeposit}
+          addCashMovement={p.addCashMovement}
+          addGoldEntry={p.addGoldEntry}
+          meltValueEUR={p.meltValueEUR}
+        />
+      )}
+      {panel === 'search' && (
+        <SearchSheet
+          positions={allPositions}
+          onSelect={open}
+          go={go}
+          onClose={close}
+          commands={[
+            { label: 'Ajouter', icon: 'add', run: () => setPanel('add') },
+            { label: discreetLabel, icon: discreet ? 'eye' : 'eyeOff', run: toggleDiscreet },
+            { label: themeLabel, icon: isDark ? 'sun' : 'moon', run: toggleTheme },
+            { label: 'Actualiser les cours', icon: 'refresh', run: prices.refresh },
+          ]}
+        />
+      )}
+      {detail && (
+        <PositionSheet
+          key={detail.key}
+          position={detail}
+          transactions={currentTransactions}
+          onClose={() => setSelected(null)}
+        />
+      )}
+      <FileDrop onFiles={importDropped} />
+
+      <div className="fixed z-40 inset-x-4 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] sm:left-auto sm:w-104 lg:bottom-6 lg:right-6 grid gap-3 pointer-events-none *:pointer-events-auto">
+        {dropped && (
+          <div className="relative rounded-xl bg-surface shadow-xl p-2">
+            <Outcome outcome={dropped} className="pr-12!" />
+            <button
+              onClick={() => setDropped(null)}
+              aria-label="Fermer"
+              className="btn btn-quiet btn-icon absolute top-2 right-2"
+            >
+              <Icon name="close" />
+            </button>
+          </div>
+        )}
+        {syncShown && <SyncPrompt drive={drive} />}
+      </div>
     </div>
   )
 }

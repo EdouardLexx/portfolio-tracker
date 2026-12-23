@@ -465,17 +465,24 @@ export function usePortfolio(scope: Scope) {
     }),
   }
 
+  /** One object for every curve, so they all recompute at the same moments. */
+  const marketHistory = useMemo(
+    () => ({ history, fxHistory, rates, symbols }),
+    [history, fxHistory, rates, symbols]
+  )
+
   return {
     allTransactions,
+    currentTransactions,
     transactions,
     wealthTransactions,
     positions,
     allPositions,
     summary,
-    history,
+    marketHistory,
+    quotes: market.quotes,
     spHistory,
     ndxHistory,
-    fxHistory,
     rates,
     symbols,
     imports,

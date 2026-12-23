@@ -69,22 +69,19 @@ export function BackupCard({
 
   return (
     <Card title="Sauvegarde">
-      <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-        Chaque navigateur garde ses propres données. Exporte tout (relevés,
-        saisies, emprunts) dans un fichier pour le mettre à l'abri ou le
-        transférer vers un autre navigateur, un autre ordinateur ou ton
-        téléphone. Le fichier contient tes données en clair : range-le en lieu
-        sûr et ne le partage pas.
+      <p className="text-muted mb-4">
+        Exporte tout dans un fichier, pour le mettre à l'abri ou le passer à un autre appareil. Il
+        contient tes données en clair : garde-le pour toi.
       </p>
 
       <div className="flex flex-wrap gap-3">
         <button
           onClick={download}
-          className="px-4 py-2 text-sm rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-gray-200"
+          className="btn btn-primary"
         >
           Exporter une sauvegarde
         </button>
-        <label className="px-4 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 cursor-pointer">
+        <label className="btn cursor-pointer">
           Importer une sauvegarde
           <input
             ref={fileRef}
@@ -97,19 +94,19 @@ export function BackupCard({
       </div>
 
       {pending && (
-        <div className="mt-4 rounded-lg border border-gray-200 dark:border-gray-700 p-4 text-sm">
-          <p className="text-gray-900 dark:text-gray-100 font-medium">
+        <div className="mt-4 rounded-lg border border-line p-4">
+          <p className="text-ink font-medium">
             Sauvegarde{exportedAt ? ` du ${exportedAt}` : ''} :{' '}
             {plural(pending.data.transactions.length, 'ligne')} et{' '}
             {plural(pending.data.loans.length, 'emprunt')}.
           </p>
-          <ul className="mt-2 space-y-1 text-gray-500 dark:text-gray-400">
+          <ul className="mt-2 space-y-1 text-muted">
             <li>
-              <span className="font-medium text-gray-700 dark:text-gray-300">Fusionner</span>{' '}
+              <span className="font-medium text-ink">Fusionner</span>{' '}
               ajoute ce qui manque ici, sans rien modifier ni effacer.
             </li>
             <li>
-              <span className="font-medium text-gray-700 dark:text-gray-300">Tout remplacer</span>{' '}
+              <span className="font-medium text-ink">Tout remplacer</span>{' '}
               rend ce navigateur identique au fichier : ce qui n'y figure pas est
               supprimé.
             </li>
@@ -117,19 +114,19 @@ export function BackupCard({
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               onClick={() => apply('merge')}
-              className="px-3 py-1.5 rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-gray-200"
+              className="btn btn-small btn-primary"
             >
               Fusionner
             </button>
             <button
               onClick={() => apply('replace')}
-              className="px-3 py-1.5 rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950"
+              className="btn btn-small btn-danger"
             >
               Tout remplacer
             </button>
             <button
               onClick={() => setPending(null)}
-              className="px-3 py-1.5 rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+              className="btn btn-small btn-quiet"
             >
               Annuler
             </button>

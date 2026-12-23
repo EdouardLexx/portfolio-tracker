@@ -135,39 +135,41 @@ figure dans l'application, page **Données**.
 
 ## Navigation
 
-- **Patrimoine** — tout additionné, par classe d'actifs, la courbe d'évolution
-  du total, puis le rythme d'épargne et la projection à 10 ans. Les classes non
-  implémentées (immobilier, assurance-vie, comptes courants) y sont listées en
-  pointillés pour montrer où elles se brancheraient.
-- **Investissements** — dans l'ordre : répartition par compte, répartition,
-  positions, performance (en %), valeur (en €), distribution et frais.
-  Les deux courbes se suivent : l'une mesure le rendement, l'autre ce que ça
-  pèse. Le sélecteur **Tous les comptes /
-  PEA / DEGIRO / Ledger / Or** ne s'affiche que sur cette page, la seule où
-  plusieurs comptes cohabitent. Un clic sur un titre (son nom dans le tableau,
-  sa part ou son étiquette dans le camembert, sa ligne dans la liste) ouvre sa **fiche**,
-  à la manière de Google Finance : cours et variation, courbe sur 1 jour
-  (après-clôture en gris), 5 jours, 1 mois, 6 mois, depuis janvier, 1 an, 5 ans
-  ou depuis la cotation, et les chiffres du jour (ouverture, plus haut, plus
-  bas, capitalisation, PER, dividende, extrêmes sur 52 semaines, volume).
+- **Patrimoine** — le total, ce qui a bougé aujourd'hui, et ses couches dans le
+  temps : épargne, or, actions et fonds, crypto. Un doigt ou la souris sur le
+  graphique lit n'importe quel jour ; sous le total, la variation de la période
+  sépare ce qui a été versé de ce qui a été gagné. Puis les plus gros mouvements
+  du jour, un objectif à fixer avec sa date estimée, et la projection à dix ans.
+- **Placements** — la carte du portefeuille (chaque titre selon son poids, coloré
+  par son gain ou par sa séance), les positions triables, la performance face au
+  S&P 500 et au Nasdaq 100, la répartition par compte et les frais. Le sélecteur
+  de compte ne concerne que cette page. Un clic sur un titre ouvre sa **fiche** :
+  cours sur huit périodes, points d'achat et de vente sur la courbe, position,
+  opérations et chiffres du jour.
 - **Or** — saisie manuelle des pièces.
-- **Épargne** — Livret A et cash, via un sélecteur. Ni l'un ni l'autre
-  n'apparaît dans Investissements : ce ne sont pas des placements.
+- **Épargne** — Livret A et cash, côte à côte. Ni l'un ni l'autre
+  n'apparaît dans Placements : ce ne sont pas des placements.
 - **Emprunts** — prêts étudiant, conso, auto : on saisit les conditions (montant,
   taux, durée, date de déblocage, différé, assurance, frais) ; le capital
   restant dû, ce qui est déjà remboursé, les échéances à venir et le coût total
   se calculent, avec l'échéancier complet. Dès qu'un emprunt existe, Patrimoine
-  affiche aussi le **patrimoine net** (brut moins capital restant dû) et une
-  courbe brut/net ; sans emprunt, rien ne change.
+  affiche aussi le **patrimoine net** (brut moins capital restant dû) et son
+  trait sur le graphique ; sans emprunt, rien ne change.
 - **Données** — imports, et **toutes** les transactions groupées par compte,
   filtrables et supprimables (sélection multiple).
 
-Le thème clair/sombre se change en bas de la barre latérale et se retient par
-navigateur ; à défaut il suit le réglage du système. La couleur de texte par
-défaut est posée sur `body` dans `index.css` : sans cela, tout élément sans
-classe de couleur resterait noir sur fond sombre.
+Le bouton **Ajouter** réunit tout ce qui s'enregistre, depuis n'importe quelle
+page : relevés, mouvement du Livret A, cash, or, emprunt. Des fichiers déposés
+n'importe où dans la fenêtre sont importés. **Ctrl K** (ou la loupe) cherche un
+titre, une page ou une action.
 
-Le **mode discret**, juste au-dessus, remplace par `•••` tout ce qui révèle la
+Sur téléphone, le menu est en bas de l'écran. « Ajouter à l'écran d'accueil », dans
+le menu du navigateur, installe la version en ligne comme une application.
+
+Le thème clair/sombre se retient par navigateur ; à défaut il suit le réglage du
+système.
+
+Le **mode discret** (l'œil, en haut) remplace par `•••` tout ce qui révèle la
 taille du patrimoine : montants en euros (graphes compris) et quantités détenues.
 Pourcentages, prix unitaires et cours de marché (cours de l'or, fiche d'un titre)
 restent visibles, puisqu'ils ne disent pas combien on possède. Pratique pour une capture d'écran ; le choix se retient par
@@ -215,8 +217,10 @@ courtier s'arrêtent à son parseur.
 - **`src/hooks/usePortfolio.ts`** — l'orchestrateur : état, appels réseau,
   persistance. `useInstrument.ts` charge à part les cours éphémères de la fiche
   d'un titre.
-- **`src/hooks/useTheme.ts`** — thème clair/sombre, et les couleurs que les
-  graphiques ne peuvent pas prendre via des classes CSS.
+- **`src/hooks/useTheme.ts`** — thème clair/sombre, et le style commun des graphiques.
+- **`src/hooks/useRoute.ts`** — la page affichée, dans l'adresse après `#`.
+- **`src/index.css`** — toutes les couleurs, nommées par rôle, pour les deux
+  thèmes.
 - **`src/hooks/useDiscreet.ts`** — mode discret, mémorisé par navigateur.
 - **`src/utils/store.ts`** — persistance `localStorage` : transactions, historique
   des imports, symboles résolus, solde saisi du Livret A, emprunts.
@@ -353,8 +357,9 @@ n'apparaîtraient jamais.
 
 Il n'y a rien à changer dans l'interface :
 
-1. Ajouter le compte à `ACCOUNTS` (`src/types/index.ts`) : le sélecteur, les
-   pastilles de couleur et la répartition par compte s'y adaptent seuls.
+1. Ajouter le compte à `ACCOUNTS` (`src/types/index.ts`) : le sélecteur, la
+   répartition par compte s'y adapte seule. Ajouter le compte à sa classe d'actifs
+   dans `src/utils/assetClass.ts`.
 2. Écrire `src/parsers/<source>.ts` qui renvoie un `ParseResult`, en construisant
    les identifiants avec `makeTransactionId` (`src/parsers/shared.ts`) pour
    hériter de la déduplication.
@@ -363,11 +368,10 @@ Il n'y a rien à changer dans l'interface :
 
 ## Courbes de valeur
 
-`WealthChart` sert les deux pages : le patrimoine entier sur Patrimoine, les
-seuls placements sur Investissements (où elle suit le filtre de compte). Elle
-trace une **valeur en euros**, versements compris — ce n'est donc pas une mesure
-de performance, et la légende le dit, sinon la hausse due aux apports se lirait
-comme un rendement. C'est précisément ce que le TWR du bloc Performance sépare.
+Le graphique de Patrimoine (`StrataChart`, séries de `src/utils/strata.ts`)
+empile la valeur en euros de chaque classe d'actifs, versements compris : ce
+n'est pas une performance. Le texte au-dessus le dit en séparant les versements
+des gains (`summariseSpan`) ; le rendement, lui, se lit sur Placements (TWR).
 
 Livret A et cash n'ont pas de cours : leur solde avance au fil des mouvements et
 des intérêts, et s'ajoute à la valeur de marché des placements.
@@ -444,7 +448,7 @@ deçà, annualiser
 produit des valeurs absurdes (25 jours de détention à +30 % donnerait +4000 %/an).
 
 **Frais** — inclus dans le prix de revient, quelle que soit la source, et affichés
-séparément dans la carte Frais de la page Investissements.
+séparément dans « Frais payés » de la page Placements.
 
 ## Limites connues
 

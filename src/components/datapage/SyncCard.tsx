@@ -12,15 +12,11 @@ import { Card, OutcomeBanner } from './Card'
 export function SyncCard({ drive }: { drive: DriveSync }) {
   const [confirmOff, setConfirmOff] = useState(false)
   const { status, message, lastSyncAt } = drive
-  const primary =
-    'px-4 py-2 text-sm rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-gray-200 disabled:opacity-50'
-  const secondary =
-    'px-4 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'
 
   if (status === 'unavailable') {
     return (
       <Card title="Synchronisation Google Drive">
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-muted">
           Pas encore disponible dans cette version : l'identifiant Google de
           l'application n'est pas configuré. En attendant, utilise la
           sauvegarde ci-dessous pour passer d'un appareil à l'autre.
@@ -45,12 +41,12 @@ export function SyncCard({ drive }: { drive: DriveSync }) {
       aside={
         status !== 'off' && (
           <span
-            className={`text-xs px-2 py-0.5 rounded-full ${
+            className={`tag ${
               status === 'synced'
-                ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                ? 'bg-gain-soft text-gain'
                 : status === 'error'
-                  ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300'
-                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400'
+                  ? 'bg-loss-soft text-loss'
+                  : 'bg-sunken text-muted'
             }`}
           >
             {status === 'synced' ? 'connectée' : status === 'error' ? 'erreur' : status === 'syncing' ? 'en cours' : 'déconnectée'}
@@ -58,25 +54,22 @@ export function SyncCard({ drive }: { drive: DriveSync }) {
         )
       }
     >
-      <p className="text-sm text-gray-500 dark:text-gray-400 mb-2">
-        Retrouve le même portefeuille sur chaque appareil connecté au même compte
-        Google. L'application range un seul fichier dans un dossier « {FOLDER_NAME} »
-        de ton Google Drive, et n'a accès qu'aux fichiers qu'elle a créés : rien
-        d'autre de ton Drive. Ajouts, modifications et suppressions passent d'un
-        appareil à l'autre : après chaque changement, l'application propose de
-        l'envoyer, et un appareil vide se remplit depuis Drive à la connexion.
+      <p className="text-muted mb-2">
+        Ton portefeuille tient dans un seul fichier, dans le dossier « {FOLDER_NAME} » de ton
+        Google Drive, et suit sur tous tes appareils. L'application ne voit rien d'autre de ton
+        Drive, et n'envoie rien sans te le proposer.
       </p>
-      <p className="text-sm text-gray-700 dark:text-gray-300 mb-4">{state[status]}</p>
+      <p className="text-ink mb-4">{state[status]}</p>
 
       <div className="flex flex-wrap items-center gap-3">
         {status === 'off' ? (
-          <button onClick={drive.connect} className={`${primary} inline-flex items-center gap-2`}>
+          <button onClick={drive.connect} className="btn btn-primary">
             <DriveIcon />
             Activer avec Google Drive
           </button>
         ) : (
           <>
-            <button onClick={drive.syncNow} disabled={status === 'syncing'} className={primary}>
+            <button onClick={drive.syncNow} disabled={status === 'syncing'} className="btn btn-primary">
               {status === 'signed-out' ? 'Se connecter et synchroniser' : 'Synchroniser maintenant'}
             </button>
             {confirmOff ? (
@@ -86,7 +79,7 @@ export function SyncCard({ drive }: { drive: DriveSync }) {
                     drive.disconnect(false)
                     setConfirmOff(false)
                   }}
-                  className={secondary}
+                  className="btn"
                 >
                   Désactiver ici
                 </button>
@@ -96,20 +89,20 @@ export function SyncCard({ drive }: { drive: DriveSync }) {
                       drive.disconnect(true)
                       setConfirmOff(false)
                     }}
-                    className="px-4 py-2 text-sm rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950"
+                    className="btn btn-danger"
                   >
                     Désactiver et mettre la copie Drive à la corbeille
                   </button>
                 )}
                 <button
                   onClick={() => setConfirmOff(false)}
-                  className="px-3 py-2 text-sm rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  className="btn btn-quiet"
                 >
                   Annuler
                 </button>
               </>
             ) : (
-              <button onClick={() => setConfirmOff(true)} className={secondary}>
+              <button onClick={() => setConfirmOff(true)} className="btn">
                 Désactiver
               </button>
             )}
@@ -117,7 +110,7 @@ export function SyncCard({ drive }: { drive: DriveSync }) {
         )}
       </div>
       {confirmOff && (
-        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+        <p className="mt-3 text-[0.9375rem] text-muted">
           Désactiver garde tes données sur cet appareil et la copie sur Drive ;
           les autres appareils continuent à se synchroniser entre eux.
         </p>

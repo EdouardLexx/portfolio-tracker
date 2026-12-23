@@ -1,6 +1,5 @@
 import type { Transaction } from '../types'
 import { SAVINGS_KINDS } from '../types'
-import { toLocalISODate } from './dates'
 import { tickerOf } from './symbols'
 import { createValuer, type MarketHistory } from './valuation'
 
@@ -9,8 +8,6 @@ export interface WealthPoint {
   total: number
   money: number
 }
-
-export type Period = 'YTD' | '1Y' | '5Y' | 'ALL'
 
 /**
  * Daily value of everything held: priced holdings at each close, converted to
@@ -73,23 +70,4 @@ export function buildWealthSeries(
   }
 
   return series
-}
-
-export function periodStart(period: Period, now = new Date()): string {
-  switch (period) {
-    case 'YTD':
-      return `${now.getFullYear()}-01-01`
-    case '1Y': {
-      const d = new Date(now)
-      d.setFullYear(d.getFullYear() - 1)
-      return toLocalISODate(d)
-    }
-    case '5Y': {
-      const d = new Date(now)
-      d.setFullYear(d.getFullYear() - 5)
-      return toLocalISODate(d)
-    }
-    default:
-      return '1900-01-01'
-  }
 }

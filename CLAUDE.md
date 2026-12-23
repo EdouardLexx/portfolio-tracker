@@ -22,13 +22,16 @@ Fonctionnalités réellement présentes :
 - performance TWR comparée au S&P 500 et au Nasdaq 100, convertis en euros ;
 - derniers cours connus gardés en cache, titres sans cours signalés et exclus
   des totaux, symbole Yahoo corrigeable à la main (page Données) ;
-- courbes de valeur, répartition, frais, projection à 10 ans ;
+- patrimoine en couches par classe d'actifs, séance du jour, versé et gagné
+  séparés (`src/utils/strata.ts`, `today.ts`) ; carte des positions, frais,
+  objectif daté, projection à 10 ans ;
 - thème clair/sombre ;
 - mode discret : masque montants et quantités, garde les pourcentages ;
 - emprunts (hors immobilier) : échéancier, capital restant dû, coût total,
   patrimoine net dans Patrimoine ;
 - fiche d'un titre à la Google Finance (courbe intraday à 10 ans, statistiques
-  du jour), ouverte depuis le tableau des positions ou le camembert ;
+  du jour), ouverte depuis la carte, les positions ou la recherche, avec la
+  position et les achats sur la courbe ;
 - sauvegarde : export du portefeuille dans un fichier, import par fusion ou
   remplacement (`src/utils/backup.ts`) ;
 - synchronisation Google Drive facultative (`src/utils/sync.ts`,
@@ -78,12 +81,15 @@ src/utils/           calculs purs : positions, TWR, projection, emprunts,
                      marketData = chargement des cours, importFiles = imports
 src/hooks/           usePortfolio (orchestrateur), usePortfolioStore
                      (stockage), useMarketData (cours), useDriveSync,
-                     useTheme, useDiscreet, useInstrument (fiche d'un titre)
+                     useTheme, useDiscreet, useInstrument (fiche d'un titre),
+                     useRoute (page dans l'adresse), useGoal (objectif)
 src/api/             client HTTP vers /api ; googleDrive.ts = connexion
                      Google et dossier « Portfolio Manager » du Drive
 src/pages/           Wealth, Investments, Gold, Savings, Loans, Data
-src/components/      graphes et blocs réutilisables ; datapage/ = blocs de la
-                     page Données (jamais « data/ », ignoré par git)
+src/components/      ui/ = briques communes, shell/ = navigation et recherche,
+                     entry/ = tout ce qui s'ajoute, home/ et placements/ =
+                     blocs de ces pages ; datapage/ = blocs de la page
+                     Données (jamais « data/ », ignoré par git)
 src/test/            lignes fictives pour les tests ; tests à côté du code
 ```
 
@@ -114,7 +120,7 @@ pas chargé).
 3. **Un parseur par source** dans `src/parsers/`, détection du format **au
    contenu du fichier**, jamais au nom.
    Toute évolution d'un parseur met à jour la liste des données compatibles
-   (`FILE_SOURCES` dans `src/pages/Data.tsx`) et le tableau du README.
+   (`FILE_SOURCES` dans `src/components/datapage/SupportedData.tsx`) et le tableau du README.
 4. **Les identifiants de transaction** se construisent avec `makeTransactionId`
    (`src/parsers/shared.ts`) pour hériter de la déduplication.
 5. `usePortfolio` est le seul orchestrateur ; il délègue le stockage à
@@ -191,9 +197,15 @@ affichés : vérifier avant de toucher.
 - Commentaires rares, réservés au *pourquoi* non évident (pièges de format,
   choix financiers). Pas de commentaire descriptif redondant.
 - Composants fonctionnels, `useMemo` pour les calculs dérivés.
-- Tailwind uniquement ; **toute classe de couleur doit avoir sa variante
-  `dark:`**. La couleur de texte par défaut est posée sur `body`
-  (`src/index.css`).
+- Tailwind uniquement ; **les couleurs se nomment par leur rôle** (`text-ink`,
+  `text-muted`, `bg-surface`, `bg-sunken`, `border-line`, `text-gain`…), défini
+  pour les deux thèmes dans `src/index.css`. Jamais de teinte Tailwind
+  (`gray-500`) ni de variante `dark:` dans un composant.
+- Quatre couleurs vives, une par classe d'actifs (`src/utils/assetClass.ts`),
+  jamais attribuées par rang. Vert et rouge : gains et pertes seulement,
+  toujours avec le signe (`formatSignedEUR`, `toneOf`).
+- Téléphone et ordinateur comptent autant : vérifier chaque écran à 360 px et à
+  1 360 px, cibles tactiles de 44 px, champs à 16 px au moins.
 - Montants formatés via `src/utils/formatters.ts`, jamais à la main : c'est ce
   qui les soumet au mode discret. Un nombre qui mesure une détention (grammes,
   sommes versées) passe par `formatHolding`, pas `formatNumber`. Un cours de
@@ -201,7 +213,8 @@ affichés : vérifier avant de toucher.
 - Montants saisis lus par `parseDecimalInput` (`src/utils/input.ts`), jamais
   `parseFloat` (« 1 200 » donnerait 1). Date du jour : `localToday()`, jamais
   `toISOString()` (la veille avant 2 h en France).
-- Aucune ressource tierce dans l'interface (police web, CDN, script) : seuls
+- Aucune ressource tierce dans l'interface (CDN, script ; la police est
+  embarquée dans `src/assets/fonts/`) : seuls
   les codes de titres partent vers Yahoo, via le serveur local. **Seule
   exception** : la synchronisation Drive, une fois activée par l'utilisateur,
   parle directement à Google (connexion, dossier « Portfolio Manager »), sans

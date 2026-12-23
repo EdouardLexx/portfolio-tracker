@@ -1,156 +1,146 @@
-import { useCallback, useState } from 'react'
+import { useMemo } from 'react'
 import type {
+  AccountKind,
+  HistoricalPrice,
   PortfolioSummary,
   Position,
-  HistoricalPrice,
   Transaction,
-  SymbolInfo,
-  AccountKind,
 } from '../types'
 import type { Scope } from '../hooks/usePortfolio'
-import { ValueCard } from '../components/ValueCard'
-import { PerformanceChart } from '../components/PerformanceChart'
-import { WealthChart } from '../components/WealthChart'
-import { AllocationChart } from '../components/AllocationChart'
 import { AccountBreakdown } from '../components/AccountBreakdown'
-import { PerformanceDistribution } from '../components/PerformanceDistribution'
-import { PositionsTable } from '../components/PositionsTable'
-import { InstrumentDetail } from '../components/InstrumentDetail'
 import { FeesCard } from '../components/FeesCard'
-import { formatEUR, formatNumber } from '../utils/formatters'
+import { PerformanceChart } from '../components/PerformanceChart'
+import { PositionsTable } from '../components/PositionsTable'
+import { PortfolioMap } from '../components/placements/PortfolioMap'
+import { BigEUR } from '../components/ui/BigEUR'
+import { toneOf } from '../utils/tone'
+import { Segmented } from '../components/ui/Segmented'
+import { formatDate } from '../utils/dates'
+import {
+  formatRoundEUR,
+  formatSignedEUR,
+  formatSignedPercent,
+} from '../utils/formatters'
+import type { DayMoves } from '../utils/today'
+import type { MarketHistory } from '../utils/valuation'
 
 interface InvestmentsPageProps {
   scope: Scope
+  scopes: { id: Scope; label: string }[]
+  onScope: (scope: Scope) => void
   summary: PortfolioSummary
   positions: Position[]
-  history: Record<string, HistoricalPrice[]>
+  transactions: Transaction[]
+  market: MarketHistory
   spHistory: HistoricalPrice[]
   ndxHistory: HistoricalPrice[]
-  fxHistory: Record<string, HistoricalPrice[]>
-  rates: Record<string, number>
-  symbols: Record<string, SymbolInfo>
-  transactions: Transaction[]
-  onSelectAccount: (account: AccountKind) => void
+  day: DayMoves | null
+  onSelect: (position: Position) => void
 }
 
 export function InvestmentsPage({
   scope,
+  scopes,
+  onScope,
   summary,
   positions,
-  history,
+  transactions,
+  market,
   spHistory,
   ndxHistory,
-  fxHistory,
-  rates,
-  symbols,
-  transactions,
-  onSelectAccount,
+  day,
+  onSelect,
 }: InvestmentsPageProps) {
-  const [detail, setDetail] = useState<Position | null>(null)
-  // Stable, so the detail view does not re-bind its keys on every render.
-  const closeDetail = useCallback(() => setDetail(null), [])
+  const dayPercent = useMemo(
+    () => new Map(day?.moves.map((m) => [m.position.key, m.changePercent])),
+    [day]
+  )
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <ValueCard
-          title="Valeur totale"
-          mainValue={formatEUR(summary.totalValueEUR)}
-          subtitle={`sur ${formatEUR(summary.totalCostEUR)} investis`}
-        />
-        <ValueCard
-          title="Performance"
-          mainValue={formatEUR(summary.totalPnlEUR)}
-          mainColor={
-            summary.totalPnlEUR >= 0
-              ? 'text-emerald-600 dark:text-emerald-400'
-              : 'text-red-500 dark:text-red-400'
-          }
-          subtitle={
-            summary.annualPercent == null
-              ? `depuis le ${new Date(summary.firstDate).toLocaleDateString('fr-FR')}`
-              : 'par an en moyenne'
-          }
-          subtitleValue={
-            summary.annualPercent == null
-              ? undefined
-              : `${formatNumber(summary.annualPercent)}%`
-          }
-          subtitleColor="text-gray-500 dark:text-gray-400"
-        />
-        <ValueCard
-          title={summary.realizedPnlEUR ? 'Plus-values' : 'Plus-values latentes'}
-          mainValue={`${summary.totalPnlPercent >= 0 ? '+' : ''}${formatNumber(summary.totalPnlPercent)}%`}
-          mainColor={
-            summary.totalPnlPercent >= 0
-              ? 'text-emerald-600 dark:text-emerald-400'
-              : 'text-red-500 dark:text-red-400'
-          }
-          subtitle={
-            summary.realizedPnlEUR
-              ? `dont ${formatEUR(summary.realizedPnlEUR)} réalisés · frais ${formatEUR(summary.totalFeesEUR)}`
-              : `Frais totaux: ${formatEUR(summary.totalFeesEUR)}`
-          }
-        />
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 mb-10">
+        <div>
+          <h1 className="text-lg text-muted mb-1.5">Placements</h1>
+          <p>
+            <BigEUR value={summary.totalValueEUR} />
+          </p>
+          <div className="mt-3 leading-snug">
+            {day && (
+              <p>
+                <span className={`font-semibold ${toneOf(day.totalEUR)}`}>
+                  {formatSignedEUR(day.totalEUR)} ({formatSignedPercent(day.percent)})
+                </span>{' '}
+                {day.isToday ? "aujourd'hui" : 'à la dernière séance'}
+              </p>
+            )}
+            <p>
+              <span className={`font-semibold ${toneOf(summary.totalPnlEUR)}`}>
+                {formatSignedEUR(summary.totalPnlEUR)} (
+                {formatSignedPercent(summary.totalPnlPercent)})
+              </span>{' '}
+              depuis le {formatDate(summary.firstDate)}
+              {summary.realizedPnlEUR !== 0 && `, dont ${formatSignedEUR(summary.realizedPnlEUR)} de ventes`}
+            </p>
+            {summary.annualPercent != null && (
+              <p>
+                <span className={`font-semibold ${toneOf(summary.annualPercent)}`}>
+                  {formatSignedPercent(summary.annualPercent)}
+                </span>{' '}
+                par an en moyenne, sur {formatRoundEUR(summary.totalCostEUR)} investis
+              </p>
+            )}
+          </div>
+        </div>
+        {scopes.length > 2 && (
+          <Segmented
+            label="Compte affiché"
+            options={scopes}
+            value={scope}
+            onChange={onScope}
+            className="w-full lg:w-auto"
+          />
+        )}
       </div>
 
-      {scope === 'all' && (
-        <AccountBreakdown
+      <div className="space-y-10">
+        {positions.length ? (
+          <>
+            <PortfolioMap positions={positions} day={day} onSelect={onSelect} />
+            <PositionsTable
+              positions={positions}
+              showAccount={scope === 'all'}
+              dayPercent={dayPercent}
+              onSelect={onSelect}
+            />
+          </>
+        ) : (
+          <p className="note">
+            Plus aucun titre détenu ici : tout a été vendu. Les chiffres ci-dessus sont ce que ces
+            placements t'ont rapporté.
+          </p>
+        )}
+
+        <PerformanceChart
           transactions={transactions}
-          positions={positions}
-          onSelect={onSelectAccount}
+          market={market}
+          spHistory={spHistory}
+          ndxHistory={ndxHistory}
         />
-      )}
 
-      {positions.length ? (
-        <>
-          <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
-            <AllocationChart positions={positions} onSelect={setDetail} />
-          </div>
-          <PositionsTable
-            positions={positions}
-            showAccount={scope === 'all'}
-            onSelect={setDetail}
-          />
-        </>
-      ) : (
-        <p className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm text-sm text-gray-600 dark:text-gray-400">
-          Plus aucun titre détenu ici : tout a été vendu. Les chiffres ci-dessus sont ce que ces
-          placements t'ont rapporté.
-        </p>
-      )}
-      {detail && (
-        <InstrumentDetail
-          symbol={detail.ticker}
-          name={detail.name}
-          onClose={closeDetail}
-        />
-      )}
-
-      {/* Performance and value always travel together: one is the return,
-          the other what it weighs. */}
-      <PerformanceChart
-        history={history}
-        spHistory={spHistory}
-        ndxHistory={ndxHistory}
-        fxHistory={fxHistory}
-        rates={rates}
-        symbols={symbols}
-        transactions={transactions}
-      />
-
-      <WealthChart
-        title="Valeur des investissements"
-        transactions={transactions}
-        history={history}
-        fxHistory={fxHistory}
-        rates={rates}
-        symbols={symbols}
-      />
-
-      {positions.some((p) => p.priced) && <PerformanceDistribution positions={positions} />}
-
-      <FeesCard summary={summary} positions={positions} />
-    </div>
+        <div className="grid lg:grid-cols-2 gap-x-12 gap-y-10">
+          {scope === 'all' && (
+            <AccountBreakdown
+              transactions={transactions}
+              positions={positions}
+              onSelect={(account: AccountKind) => {
+                onScope(account)
+                window.scrollTo(0, 0)
+              }}
+            />
+          )}
+          <FeesCard summary={summary} positions={positions} />
+        </div>
+      </div>
+    </>
   )
 }

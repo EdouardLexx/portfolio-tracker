@@ -58,6 +58,7 @@ const sections = packages.map(({ path, name, version, license }) => {
 
 const bun = readFileSync('scripts/licenses/bun.md', 'utf8').trim()
 const logos = readFileSync('scripts/licenses/logos.md', 'utf8').trim()
+const font = readFileSync('scripts/licenses/font.md', 'utf8').trim()
 
 const header = `Portefeuille — mentions de licences des composants tiers
 Généré par scripts/third-party-licenses.mjs. Ne pas modifier à la main.
@@ -83,6 +84,12 @@ Logos des courtiers
 ${RULE}
 
 ${logos}
+
+${RULE}
+Police de caractères
+${RULE}
+
+${font}
 `
 
 writeFileSync(OUT, `${header}\n${sections.join('\n')}`)

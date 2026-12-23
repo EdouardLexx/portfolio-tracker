@@ -1,172 +1,160 @@
 import { useMemo, useState } from 'react'
 import {
-  LineChart,
+  CartesianGrid,
   Line,
+  LineChart,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-  CartesianGrid,
 } from 'recharts'
-import { useIsDark, chartTheme } from '../hooks/useTheme'
+import type { HistoricalPrice, Transaction } from '../types'
 import { computePerformance } from '../utils/performance'
-import { periodStart, type Period } from '../utils/wealthSeries'
-import type {
-  HistoricalPrice,
-  Transaction,
-  SymbolInfo,
-} from '../types'
+import { formatSignedPercent } from '../utils/formatters'
+import { SPANS, spanStart, type Span } from '../utils/strata'
+import type { MarketHistory } from '../utils/valuation'
+import { chartTheme } from '../hooks/useTheme'
+import { Section } from './ui/Section'
+import { toneOf } from '../utils/tone'
+import { Segmented } from './ui/Segmented'
 
-interface PerformanceChartProps {
-  history: Record<string, HistoricalPrice[]>
-  spHistory: HistoricalPrice[]
-  ndxHistory: HistoricalPrice[]
-  fxHistory: Record<string, HistoricalPrice[]>
-  rates: Record<string, number>
-  symbols: Record<string, SymbolInfo>
-  transactions: Transaction[]
-}
+/** One bold line, two quiet ones: it is his portfolio that is being read. */
+const SERIES = [
+  { id: 'portfolio', label: 'Ton portefeuille', colour: 'var(--color-ink)', dash: undefined },
+  { id: 'sp500', label: 'S&P 500', colour: 'var(--color-stocks)', dash: '6 4' },
+  { id: 'nasdaq100', label: 'Nasdaq 100', colour: 'var(--color-crypto)', dash: '2 3' },
+] as const
 
-
-const SERIES_LABELS: Record<string, string> = {
-  portfolio: 'Portefeuille',
-  sp500: 'S&P 500 (en €)',
-  nasdaq100: 'Nasdaq 100 (en €)',
-}
+const longDate = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
 
 export function PerformanceChart({
-  history,
+  transactions,
+  market,
   spHistory,
   ndxHistory,
-  fxHistory,
-  rates,
-  symbols,
-  transactions,
-}: PerformanceChartProps) {
-  const [period, setPeriod] = useState<Period>('ALL')
-  const theme = chartTheme(useIsDark())
+}: {
+  transactions: Transaction[]
+  market: MarketHistory
+  spHistory: HistoricalPrice[]
+  ndxHistory: HistoricalPrice[]
+}) {
+  const [span, setSpan] = useState<Span>('ALL')
 
-  const chartData = useMemo(() => {
-    const startDate = periodStart(period)
-    return computePerformance({
-      transactions,
-      history,
-      fxHistory,
-      spHistory,
-      ndxHistory,
-      rates,
-      symbols,
-      startDate,
-    }).series
-  }, [history, spHistory, ndxHistory, fxHistory, rates, symbols, transactions, period])
-
-  const periods: Period[] = ['YTD', '1Y', '5Y', 'ALL']
+  const data = useMemo(
+    () =>
+      computePerformance({
+        ...market,
+        transactions,
+        spHistory,
+        ndxHistory,
+        startDate: spanStart(span) || '1900-01-01',
+      }).series,
+    [market, spHistory, ndxHistory, transactions, span]
+  )
+  const last = data[data.length - 1]
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 p-5 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <h3 className="text-lg font-semibold">Performance</h3>
-        <div className="flex gap-1">
-          {periods.map((p) => (
-            <button
-              key={p}
-              onClick={() => setPeriod(p)}
-              className={`px-3 py-1 text-sm whitespace-nowrap rounded-lg transition-colors ${
-                period === p
-                  ? 'bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900'
-                  : 'bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700'
-              }`}
-            >
-              {p === 'ALL' ? 'Tout' : p === '1Y' ? '1 an' : p === '5Y' ? '5 ans' : p}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {chartData.length > 0 &&
-        (() => {
-          const last = chartData[chartData.length - 1]
-          const chip = (label: string, v: number | null, color: string) =>
-            v == null ? null : (
-              <span key={label} className={`font-medium ${color}`}>
-                {label} {v >= 0 ? '+' : ''}
-                {v.toFixed(2)}%
-              </span>
-            )
-          return (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mb-2 text-sm">
-              {chip('Portefeuille (TWR)', last.portfolio, 'text-blue-600 dark:text-blue-400')}
-              {chip(SERIES_LABELS.sp500, last.sp500, 'text-amber-600 dark:text-amber-400')}
-              {chip(SERIES_LABELS.nasdaq100, last.nasdaq100, 'text-violet-600 dark:text-violet-400')}
-            </div>
-          )
-        })()}
-
-      <ResponsiveContainer width="100%" height={350}>
-        <LineChart data={chartData}>
-          <CartesianGrid strokeDasharray="3 3" stroke={theme.grid} />
-          <XAxis
-            dataKey="date"
-            tick={{ fontSize: 12, fill: theme.tick }}
-            tickFormatter={(v) =>
-              new Date(v).toLocaleDateString('fr-FR', {
-                day: '2-digit',
-                month: 'short',
-                year: '2-digit',
-              })
-            }
-            minTickGap={60}
-          />
-          <YAxis tick={{ fontSize: 12, fill: theme.tick }} tickFormatter={(v) => `${v}%`} />
-          <Tooltip
-            labelFormatter={(v) =>
-              new Date(v).toLocaleDateString('fr-FR', {
-                day: '2-digit',
-                month: 'long',
-                year: 'numeric',
-              })
-            }
-            formatter={(value: number, name: string) => [
-              `${value.toFixed(2)} %`,
-              SERIES_LABELS[name] ?? name,
-            ]}
-            contentStyle={theme.tooltip}
-          />
-          <Legend formatter={(value) => SERIES_LABELS[value] ?? value} />
-          <Line
-            type="monotone"
-            dataKey="portfolio"
-            stroke="#3b82f6"
-            strokeWidth={2}
-            dot={false}
-            isAnimationActive={false}
-          />
-          <Line
-            type="monotone"
-            dataKey="sp500"
-            stroke="#eab308"
-            strokeWidth={2}
-            dot={false}
-            strokeDasharray="4 4"
-            isAnimationActive={false}
-          />
-          <Line
-            type="monotone"
-            dataKey="nasdaq100"
-            stroke="#8b5cf6"
-            strokeWidth={2}
-            dot={false}
-            strokeDasharray="2 3"
-            isAnimationActive={false}
-            connectNulls
-          />
-        </LineChart>
-      </ResponsiveContainer>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
-        Indices convertis en euros au taux de chaque jour, hors dividendes. Tes versements ne
-        comptent pas comme un gain ; tes frais, si.
-      </p>
-    </div>
+    <Section
+      title="Face aux indices"
+      aside={
+        <Segmented
+          label="Période"
+          options={SPANS}
+          value={span}
+          onChange={setSpan}
+          className="w-full sm:w-auto"
+        />
+      }
+    >
+      {!last ? (
+        <p className="text-muted">Pas encore assez de cours pour tracer cette période.</p>
+      ) : (
+        <>
+          <ul className="flex flex-wrap gap-x-8 gap-y-2 mb-4">
+            {SERIES.map((s) => {
+              const value = last[s.id]
+              return value == null ? null : (
+                <li key={s.id} className="flex items-center gap-2.5">
+                  <svg width="22" height="3" aria-hidden>
+                    <line
+                      x2="22"
+                      y1="1.5"
+                      y2="1.5"
+                      stroke={s.colour}
+                      strokeWidth="3"
+                      strokeDasharray={s.dash}
+                    />
+                  </svg>
+                  {s.label}
+                  <span className={`font-semibold ${toneOf(value)}`}>
+                    {formatSignedPercent(value, 1)}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+          <ResponsiveContainer width="100%" height={320}>
+            <LineChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+              <CartesianGrid stroke={chartTheme.grid} vertical={false} />
+              <ReferenceLine y={0} stroke={chartTheme.muted} />
+              <XAxis
+                dataKey="date"
+                tick={chartTheme.tick}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(v) =>
+                  new Date(v).toLocaleDateString(
+                    'fr-FR',
+                    span === '1M'
+                      ? { day: 'numeric', month: 'short' }
+                      : { month: 'short', year: '2-digit' }
+                  )
+                }
+                minTickGap={56}
+              />
+              <YAxis
+                tick={chartTheme.tick}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(v) => `${v} %`}
+                width={56}
+              />
+              <Tooltip
+                labelFormatter={(v) => longDate(String(v))}
+                formatter={(value: number, name: string) => [
+                  formatSignedPercent(value),
+                  SERIES.find((s) => s.id === name)?.label ?? name,
+                ]}
+                contentStyle={chartTheme.tooltip}
+                itemStyle={chartTheme.tooltipItem}
+                cursor={chartTheme.cursor}
+              />
+              {[...SERIES].reverse().map((s) => (
+                <Line
+                  key={s.id}
+                  dataKey={s.id}
+                  stroke={s.colour}
+                  strokeWidth={s.id === 'portfolio' ? 3 : 2}
+                  strokeDasharray={s.dash}
+                  dot={false}
+                  isAnimationActive={false}
+                  connectNulls
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+          <p className="text-[0.9375rem] text-muted mt-3 max-w-prose">
+            Indices convertis en euros, sans dividendes. Tes versements ne comptent pas comme un
+            gain ; tes frais sont déduits.
+          </p>
+        </>
+      )}
+    </Section>
   )
 }

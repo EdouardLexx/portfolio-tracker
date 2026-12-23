@@ -14,7 +14,7 @@ export const CHART_RANGES: { range: ChartRange; label: string; period: string }[
   { range: '5d', label: '5 j', period: 'sur 5 jours' },
   { range: '1mo', label: '1 m', period: 'sur 1 mois' },
   { range: '6mo', label: '6 m', period: 'sur 6 mois' },
-  { range: 'ytd', label: 'YTD', period: 'depuis le 1er janvier' },
+  { range: 'ytd', label: String(new Date().getFullYear()), period: 'depuis le 1er janvier' },
   { range: '1y', label: '1 a', period: 'sur 1 an' },
   { range: '5y', label: '5 a', period: 'sur 5 ans' },
   { range: 'max', label: 'Max', period: 'depuis la cotation' },

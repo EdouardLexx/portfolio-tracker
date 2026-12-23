@@ -1,12 +1,21 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { SymbolInfo, Transaction } from '../../types'
 import { ACCOUNTS, SAVINGS_KINDS } from '../../types'
-import { formatEUR, formatMoney, formatQuantity, readableTextOn } from '../../utils/formatters'
+import { formatEUR, formatMoney, formatQuantity, formatSignedEUR } from '../../utils/formatters'
+import { isOpeningBalance } from '../../parsers/savingsManual'
 import { formatDate } from '../../utils/dates'
 import { tickerOf } from '../../utils/symbols'
 import { Card } from './Card'
 
+function movementLabel(tx: Transaction): string {
+  if (isOpeningBalance(tx)) return 'Solde de départ'
+  if (tx.interestEUR != null) return 'Intérêts'
+  return tx.amountEUR >= 0 ? 'Versement' : 'Retrait'
+}
+
 const NO_ROWS = new Set<number>()
+/** Lines shown per account before asking for more. */
+const PAGE = 10
 
 interface TransactionBrowserProps {
   transactions: Transaction[]
@@ -25,7 +34,7 @@ export function TransactionBrowser({
   removeTransactionsAt,
 }: TransactionBrowserProps) {
   const [query, setQuery] = useState('')
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const [opened, setOpened] = useState<Record<string, boolean>>({})
   // Indices point into `transactions`: once it changes (an import, a
   // deletion elsewhere) they would address other rows, so the selection only
   // holds for the list it was made on.
@@ -94,7 +103,7 @@ export function TransactionBrowser({
     <Card
       title="Transactions"
       aside={
-        <span className="text-sm text-gray-500 dark:text-gray-400">
+        <span className="text-muted">
           {filtered.length === transactions.length
             ? `${transactions.length} lignes`
             : `${filtered.length} sur ${transactions.length} lignes`}
@@ -107,12 +116,12 @@ export function TransactionBrowser({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Filtrer (ISIN, PEA, 2025-01…)"
           aria-label="Filtrer les transactions"
-          className="flex-1 min-w-[220px] px-3 py-2 text-sm border border-gray-200 dark:border-gray-700 rounded-lg bg-transparent focus:outline-none focus:ring-2 focus:ring-blue-200 dark:focus:ring-blue-900"
+          className="field flex-1 min-w-56"
         />
         {selected.size > 0 &&
           (confirming ? (
             <>
-              <span className="text-sm text-red-700 dark:text-red-300">
+              <span className="text-loss">
                 Supprimer {selected.size} ligne{selected.size > 1 ? 's' : ''} ?
               </span>
               <button
@@ -121,13 +130,13 @@ export function TransactionBrowser({
                   setSelected(new Set())
                   setConfirming(false)
                 }}
-                className="px-3 py-1.5 text-sm rounded-lg bg-red-600 text-white hover:bg-red-700"
+                className="btn btn-small btn-danger"
               >
                 Confirmer
               </button>
               <button
                 onClick={() => setConfirming(false)}
-                className="px-3 py-1.5 text-sm rounded-lg bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+                className="btn btn-small"
               >
                 Annuler
               </button>
@@ -135,7 +144,7 @@ export function TransactionBrowser({
           ) : (
             <button
               onClick={() => setConfirming(true)}
-              className="px-3 py-1.5 text-sm rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950"
+              className="btn btn-small btn-danger"
             >
               Supprimer la sélection ({selected.size})
             </button>
@@ -143,123 +152,83 @@ export function TransactionBrowser({
       </div>
 
       {groups.length === 0 && (
-        <p className="text-sm text-gray-500 dark:text-gray-400">
+        <p className="text-muted">
           Aucune ligne ne correspond.
         </p>
       )}
 
-      <div className="space-y-5">
+      <div className="space-y-8">
         {groups.map(({ meta, rows: groupRows }) => {
           const indices = groupRows.map((r) => r.index)
           const total = groupRows.reduce((s, r) => s + r.tx.amountEUR, 0)
-          const isCollapsed = collapsed[meta.kind]
+          const savings = SAVINGS_KINDS.includes(meta.kind)
+          const all = opened[meta.kind] || groupRows.length <= PAGE
 
           return (
             <div key={meta.kind}>
-              <div className="flex flex-wrap items-center gap-3 mb-2">
-                <button
-                  onClick={() =>
-                    setCollapsed({ ...collapsed, [meta.kind]: !isCollapsed })
-                  }
-                  className="flex items-center gap-2 text-sm font-medium text-gray-800 dark:text-gray-200"
-                >
-                  <span className="text-gray-400 dark:text-gray-500 w-3">
-                    {isCollapsed ? '▸' : '▾'}
-                  </span>
-                  <span
-                    className="text-xs px-2 py-0.5 rounded-full font-medium"
-                    style={{
-                      backgroundColor: meta.color,
-                      color: readableTextOn(meta.color),
-                    }}
-                  >
-                    {meta.shortLabel}
-                  </span>
-                  {meta.label}
-                </button>
-                <span className="text-xs text-gray-400 dark:text-gray-500">
-                  {groupRows.length} ligne{groupRows.length > 1 ? 's' : ''} ·{' '}
-                  {formatEUR(total)}
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1">
+                <h3 className="font-semibold">{meta.label}</h3>
+                <span className="text-[0.9375rem] text-muted">
+                  {groupRows.length} ligne{groupRows.length > 1 ? 's' : ''}, {formatEUR(total)}
                 </span>
-                <button
-                  onClick={() => toggleGroup(indices)}
-                  className="text-xs text-blue-600 dark:text-blue-400 hover:underline ml-auto"
-                >
-                  {indices.every((i) => selected.has(i))
-                    ? 'Tout désélectionner'
-                    : 'Tout sélectionner'}
+                <button onClick={() => toggleGroup(indices)} className="link ml-auto">
+                  {indices.every((i) => selected.has(i)) ? 'Tout désélectionner' : 'Tout sélectionner'}
                 </button>
               </div>
 
-              {!isCollapsed && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="text-gray-500 dark:text-gray-400 text-left border-b border-gray-100 dark:border-gray-800">
-                        <th className="pb-2 w-8"></th>
-                        <th className="pb-2 font-medium">Date</th>
-                        <th className="pb-2 font-medium">Produit</th>
-                        <th className="pb-2 font-medium text-right">Qté</th>
-                        <th className="pb-2 font-medium text-right">Cours</th>
-                        <th className="pb-2 font-medium text-right">Montant</th>
-                        <th className="pb-2 pl-6 font-medium">Source</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {groupRows.map(({ tx, index }) => (
-                        <tr
-                          key={index}
-                          className={`border-b border-gray-50 dark:border-gray-800 last:border-0 ${
-                            selected.has(index)
-                              ? 'bg-red-50/60 dark:bg-red-950/40'
-                              : ''
-                          }`}
-                        >
-                          <td className="py-2">
-                            <input
-                              type="checkbox"
-                              checked={selected.has(index)}
-                              onChange={() => toggle(index)}
-                              className="accent-red-600"
-                              aria-label={`Sélectionner ${labelOf(tx)} du ${tx.date}`}
-                            />
-                          </td>
-                          <td className="py-2 text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                            {formatDate(tx.date)}
-                          </td>
-                          <td className="py-2">
-                            <span className="font-medium text-gray-900 dark:text-gray-100">
-                              {labelOf(tx)}
-                            </span>
-                            {tx.quantity < 0 && (
-                              <span className="ml-2 text-xs px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
-                                Vente
-                              </span>
-                            )}
-                            <span className="text-xs text-gray-400 dark:text-gray-500 ml-2">
-                              {tx.productName}
-                            </span>
-                          </td>
-                          <td className="py-2 text-right text-gray-600 dark:text-gray-400 tabular-nums">
-                            {formatQuantity(tx.quantity)}
-                          </td>
-                          <td className="py-2 text-right text-gray-600 dark:text-gray-400 tabular-nums whitespace-nowrap">
-                            {SAVINGS_KINDS.includes(tx.account)
-                              ? '—'
-                              : formatMoney(tx.price, tx.currency)}
-                          </td>
-                          <td className="py-2 text-right text-gray-900 dark:text-gray-100 tabular-nums whitespace-nowrap">
-                            {/* A sale shows what it brought in, net of fees. */}
-                            {formatEUR(tx.interestEUR ?? Math.abs(tx.amountEUR))}
-                          </td>
-                          <td className="py-2 pl-6 text-xs text-gray-400 dark:text-gray-500 max-w-[200px] truncate">
-                            {tx.source}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              <ul className="divide-y divide-line">
+                {(all ? groupRows : groupRows.slice(0, PAGE)).map(({ tx, index }) => (
+                  <li key={index}>
+                    <label
+                      className={`grid grid-cols-[auto_minmax(0,1fr)_auto] sm:grid-cols-[auto_6rem_minmax(0,1fr)_minmax(0,12rem)_7rem] items-center gap-x-3 py-2.5 cursor-pointer ${
+                        selected.has(index) ? 'bg-loss-soft' : ''
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected.has(index)}
+                        onChange={() => toggle(index)}
+                        className="w-5 h-5 accent-[var(--color-loss)]"
+                        aria-label={`Sélectionner ${labelOf(tx)} du ${formatDate(tx.date)}`}
+                      />
+                      <span className="hidden sm:block text-muted">{formatDate(tx.date)}</span>
+                      <span className="min-w-0">
+                        <span className="block font-medium truncate">
+                          {savings ? movementLabel(tx) : tx.productName}
+                          {tx.quantity < 0 && !savings && (
+                            <span className="tag ml-2 font-normal">Vente</span>
+                          )}
+                        </span>
+                        <span className="block text-[0.9375rem] text-muted truncate">
+                          <span className="sm:hidden">{formatDate(tx.date)}</span>
+                          {!savings && (
+                            <>
+                              <span className="sm:hidden">, </span>
+                              {formatQuantity(Math.abs(tx.quantity))} × {formatMoney(tx.price, tx.currency)}
+                            </>
+                          )}
+                        </span>
+                      </span>
+                      <span className="hidden sm:block text-[0.9375rem] text-muted truncate">
+                        {tx.source}
+                      </span>
+                      {/* A sale shows what it brought in, net of fees. */}
+                      <span className="font-medium text-right whitespace-nowrap">
+                        {savings
+                          ? formatSignedEUR(tx.interestEUR ?? tx.amountEUR)
+                          : formatEUR(Math.abs(tx.amountEUR))}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              {!all && (
+                <button
+                  onClick={() => setOpened({ ...opened, [meta.kind]: true })}
+                  className="btn btn-small mt-3"
+                >
+                  Voir les {groupRows.length} lignes
+                </button>
               )}
             </div>
           )

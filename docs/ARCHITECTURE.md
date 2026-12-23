@@ -100,7 +100,7 @@ durée, assurance mensuelle, frais, et la mensualité annoncée par la banque po
 contrôler la saisie. Un passif n'a ni cours ni position : il suit un
 échéancier, d'où un modèle distinct de `Transaction`.
 
-Constantes : `ACCOUNTS` (libellés et couleurs), `SAVINGS_KINDS`, `COIN_SPECS`
+Constantes : `ACCOUNTS` (libellés), `SAVINGS_KINDS`, `COIN_SPECS`
 (poids d'or fin), `TROY_OUNCE_GRAMS`, `LOAN_KINDS`.
 
 ## Parseurs — `src/parsers/`
@@ -291,8 +291,8 @@ par échéance, pour chaque option.
 
 `buildWealthSeries` calcule la valeur quotidienne du patrimoine (positions au
 cours de clôture converties en euros, plus l'épargne et le cash) ;
-`periodStart` borne les périodes YTD, 1 an, 5 ans. Partagé par `WealthChart` et
-`NetWealthChart`.
+`src/utils/strata.ts` en tire une série par classe d'actifs (`buildStrata`), les
+périodes (`spanStart`) et la part versée ou gagnée (`summariseSpan`).
 
 ### `store.ts`
 
@@ -425,11 +425,14 @@ intérêts d'un relevé importé, sinon solde saisi plus ce qui a bougé depuis,
 somme versée.
 
 `useTheme.ts` gère le thème (classe `dark` sur `<html>`, posée avant l'affichage
-par `useLayoutEffect`, mémorisée) et expose `useIsDark()` (abonné à la classe
-de `<html>` par `useSyncExternalStore`) / `chartTheme(isDark)` : les graphes
-peignent en SVG et ont besoin des couleurs comme **valeurs**, pas comme
-classes CSS. `chartTheme().tooltipItem` colore les lignes d'infobulle d'un
-camembert, que Recharts écrirait sinon en noir.
+par `useLayoutEffect`, mémorisée) et expose `chartTheme`, le style commun des
+graphes Recharts. Ses couleurs sont les rôles d'`index.css` (`var(--color-…)`) :
+un graphe suit le thème sans être prévenu.
+
+`useRoute.ts` range la page affichée dans l'adresse (`#/placements`) : le bouton
+retour du téléphone revient à la page précédente, un rechargement reste sur place.
+`useGoal.ts` garde l'objectif (clé `portfolio.goal.v1`, propre à l'appareil :
+ni sauvegardé, ni synchronisé).
 
 `useDiscreet.ts` pilote le mode discret (clé `portfolio.discreet.v1`). Il pose le
 drapeau des formateurs **de façon synchrone**, à l'initialisation et au clic,
@@ -440,10 +443,10 @@ après le rendu et la page s'afficherait une fois avec l'état précédent.
 
 | Page | Fichier | Contenu |
 |---|---|---|
-| Patrimoine | `src/pages/Wealth.tsx` | total, classes d'actifs, courbe d'évolution, projection, classes non implémentées ; avec au moins un emprunt, carte « Patrimoine net » et courbe brut/net |
-| Investissements | `src/pages/Investments.tsx` | répartition par compte, répartition, positions, performance, valeur, distribution, frais |
+| Patrimoine | `src/pages/Wealth.tsx` | total, séance du jour, couches par classe d'actifs (`StrataChart`), mouvements du jour, objectif, projection ; avec un emprunt, montant et trait du patrimoine net |
+| Placements | `src/pages/Investments.tsx` | carte (`PortfolioMap`), positions triables, performance face aux indices, comptes, frais |
 | Or | `src/pages/Gold.tsx` | cours de l'or, saisie d'achats, lignes enregistrées |
-| Épargne | `src/pages/Savings.tsx` | sélecteur Livret A / Cash, soldes, mouvements |
+| Épargne | `src/pages/Savings.tsx` | Livret A et cash : soldes, saisie, mouvements |
 | Emprunts | `src/pages/Loans.tsx` | un bloc par prêt (indicateurs, courbe du restant dû, échéancier), formulaire d'ajout et de modification |
 | Données | `src/pages/Data.tsx` | import, état du stockage, historique, toutes les transactions groupées et supprimables |
 
@@ -458,15 +461,14 @@ et traite une crypto en fenêtres glissantes de 24 h. Les graduations sont
 rondes (pas de 1, 2 ou 5) et datées à l'heure de la place de cotation. Or,
 Livret A et cash n'ont pas de fiche : leur cours est calculé par l'application.
 
-Composants : `PerformanceChart` (TWR + indices), `WealthChart` (valeur en €,
-réutilisé par Patrimoine et Investissements via une prop `title`),
-`NetWealthChart` (brut et net, affiché seulement s'il y a un emprunt),
-`WealthProjection`, `AllocationChart` (donut étiqueté en mode `wide`),
-`AccountBreakdown`, `PositionsTable`, `FeesCard`, `PerformanceDistribution`,
-`ValueCard`.
+Composants : `components/ui/` (briques communes : `Section`, `Fact`, `Sheet`,
+`Segmented`, `Icon`, `LineList`, formulaires), `components/shell/` (navigation,
+recherche, accueil d'un appareil vide), `components/entry/` (tout ce qui
+s'ajoute : `AddSheet`, `ImportZone`, `FileDrop`, `MovementForm`, `GoldForm`),
+`components/home/` et `components/placements/` (blocs de ces deux pages),
+`PositionSheet` (fiche d'un titre).
 
-`src/App.tsx` porte la barre latérale, la navigation, le sélecteur de compte
-(affiché **uniquement** sur Investissements) et le bouton de thème.
+`src/App.tsx` porte l'en-tête, la navigation, les panneaux et les messages.
 
 ## Flux d'une transaction, de l'import à l'affichage
 
@@ -485,7 +487,7 @@ réutilisé par Patrimoine et Investissements via une prop `title`),
    (plus `GC=F` pour l'or), et fabrique les cotations synthétiques.
 8. **Positions** : `buildPositions` regroupe et valorise ; `buildSummary` totalise.
 9. **Affichage** : les pages consomment `positions` / `allPositions` ; les
-   graphes recalculent leurs séries (`computePerformance`, `WealthChart`).
+   graphes recalculent leurs séries (`computePerformance`, `buildStrata`).
 
 ## Intégrations externes
 
@@ -498,7 +500,7 @@ réutilisé par Patrimoine et Investissements via une prop `title`),
 - **Google (facultatif)** — connexion OAuth et API Drive, appelées directement
   par le navigateur, seulement si la synchronisation est activée.
 
-Rien d'autre : aucune police web, aucun script ni service tiers. Hors
+Rien d'autre : la police est embarquée dans l'application, aucun script ni service tiers. Hors
 synchronisation, le navigateur ne parle qu'au serveur local, qui ne transmet que
 des codes de titres, de devises et d'indices.
 
@@ -538,9 +540,8 @@ Trois pièces, du plus pur au plus concret :
 
 Interface : carte « Synchronisation Google Drive » de la page Données, et
 bouton au logo Drive (`src/components/DriveIcon.tsx`, dessiné dans l'appli) en
-haut de la barre latérale, sous le nom de l'appli (dans la barre du haut sur
-mobile) : il connecte, reconnecte ou synchronise en un clic, et affiche l'heure
-de la dernière synchro. Configuration du client Google :
+haut de l'écran : il connecte, reconnecte ou synchronise en un clic ; un point
+signale des modifications à envoyer. Configuration du client Google :
 `docs/GOOGLE_DRIVE.md`.
 
 ## Authentification, import/export

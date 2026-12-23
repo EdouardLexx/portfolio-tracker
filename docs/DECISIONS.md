@@ -446,7 +446,7 @@ données de marché publiques : le mode discret ne les masque pas.
 ## Aucune ressource tierce dans l'interface
 
 ### Decision
-L'interface n'appelle aucun service extérieur : police système plutôt que
+L'interface n'appelle aucun service extérieur : police embarquée plutôt que
 Google Fonts, aucun CDN, aucun script tiers. Seul le serveur local contacte
 Yahoo Finance et la Caisse des Dépôts.
 
@@ -456,12 +456,12 @@ police chargée depuis Google transmettait l'adresse IP et l'heure de chaque
 ouverture, et bloquait l'affichage de la bonne police hors connexion.
 
 ### Alternatives
-Embarquer la police Inter dans le build (paquet `@fontsource/inter`, licence
-OFL) : même rendu, sans appel tiers, mais une dépendance de plus pour un gain
-purement esthétique.
+La police du système, utilisée jusqu'à la version 1 : rien à embarquer, mais une
+apparence différente sur chaque appareil.
 
 ### Consequence
-L'apparence suit la police du système (Segoe UI, San Francisco, Roboto…).
+Familjen Grotesk (licence OFL, 18 Ko) est servie depuis `src/assets/fonts/`, sa
+licence dans `scripts/licenses/font.md`.
 Toute nouvelle ressource doit être servie par l'application elle-même. Seule
 exception, décidée avec l'auteur : la synchronisation Google Drive, et
 seulement une fois activée (voir plus bas).
@@ -834,3 +834,36 @@ relevé partiel.
 
 ### Consequence
 Importer plus tard un relevé plus ancien réduit cette différence d'autant.
+
+## Une couleur par classe d'actifs, et des rôles plutôt que des teintes
+
+### Decision
+Quatre couleurs vives dans toute l'application, une par classe (épargne, or,
+actions et fonds, crypto). Tout le reste est encre et gris ; le vert et le rouge
+sont réservés aux gains et aux pertes, toujours avec leur signe. Les composants
+nomment un rôle (`text-muted`, `bg-sunken`, `text-gain`) défini dans
+`src/index.css` pour les deux thèmes.
+
+### Reason
+Dix couleurs attribuées par rang changeaient de titre à chaque mouvement de cours,
+et chaque compte ajoutait la sienne. Les quatre retenues ont été vérifiées pour
+les daltoniens dans l'ordre des couches, sur les deux fonds. Les paires
+`gray-500 dark:gray-400` répétées partout rendaient tout changement risqué.
+
+### Alternatives
+Une bibliothèque de composants : une dépendance de plus pour un rendu commun à
+beaucoup d'autres applications.
+
+### Consequence
+Aucune teinte Tailwind ni variante `dark:` dans un composant. Une nouvelle classe
+d'actifs demande une couleur validée à côté des quatre autres.
+
+## Pas de correspondances de titres écrites dans le code
+
+### Decision
+`ISIN_OVERRIDES` ne garde que les cas où le nom ne permet pas de choisir entre
+deux catégories d'une même action. Tout autre titre mal trouvé se corrige sur la
+page Données, et reste dans le navigateur.
+
+### Reason
+Le dépôt est public : une table de titres laisserait deviner qui détient quoi.

@@ -10,7 +10,7 @@ Application fonctionnelle en local, utilisée au quotidien par son auteur.
 `npx tsc -b --noEmit` passe sans erreur, `npm run build` réussit, `npm run lint`
 renvoie **0 avertissement, 0 erreur** (une seule exception motivée en
 commentaire, dans `usePortfolio.ts`). `npm audit --omit=dev` : 0 vulnérabilité.
-Dernière version publiée : tag `v1.3.2` ; `package.json` prépare la `1.4.0`.
+Dernière version publiée : tag `v1.3.2` ; `package.json` prépare la `2.0.0`.
 
 Huit comptes sont gérés (PEA, DEGIRO, Trade Republic, compte-titres Boursorama,
 Ledger, or, Livret A, cash), cinq formats de fichiers sont reconnus.
@@ -65,19 +65,19 @@ Vérifié dans le code.
   (`src/utils/loans.ts`). Validé sur cas publics et implémentation de référence.
 
 **Interface**
-- Six pages : Patrimoine, Investissements, Or, Épargne, Emprunts, Données.
-- Patrimoine net et courbe brut/net, affichés seulement s'il y a un emprunt.
-- Fiche d'un titre à la Google Finance, depuis le tableau des positions ou le
-  camembert de répartition (part, étiquette ou ligne de la liste) : intraday
-  avec après-clôture, 8 périodes, statistiques du jour.
-- Barre latérale, sélecteur de compte limité à Investissements.
-- Graphes : TWR vs S&P 500 et Nasdaq 100, valeur en euros, donut étiqueté,
-  distribution, projection.
-- Thème clair/sombre mémorisé, graphes et infobulles inclus ; aucune classe de
-  couleur sans variante `dark:` (vérifié par balayage des fichiers).
+- Refonte complète (version 2) : Patrimoine, Placements, Épargne, Or, Emprunts,
+  Données. Menu en haut sur ordinateur, en bas sur téléphone.
+- Patrimoine en couches par classe d'actifs, lisible jour par jour ; séance du
+  jour ; versé et gagné séparés ; objectif avec date estimée.
+- Carte du portefeuille, positions triables, fiche d'un titre avec les achats et
+  les ventes sur la courbe.
+- Bouton Ajouter commun, dépôt de fichiers n'importe où, recherche (Ctrl K).
+- Installable sur l'écran d'accueil (`public/manifest.webmanifest`).
+- Thème clair/sombre mémorisé : toutes les couleurs sont des rôles définis dans
+  `src/index.css`.
 - Mode discret mémorisé : montants et quantités masqués, graphes inclus ;
   vérifié page par page, seuls les cours de marché restent visibles.
-- Aucun appel à un service tiers depuis l'interface (police système).
+- Aucun appel à un service tiers depuis l'interface (police embarquée).
 
 **Distribution**
 - Exécutables autonomes Windows, macOS (arm64, x64) et Linux, fabriqués par
@@ -233,7 +233,7 @@ l'instant, au profit d'un fonctionnement propre sur son poste.
 
 Ordre logique, sans engagement :
 
-1. Publier la `1.4.0` (tag `v1.4.0`).
+1. Publier la `2.0.0` (tag `v2.0.0`).
 2. Ventes des avis Boursorama : attendre un exemple réel.
 3. Envois Ledger et dividendes : règles à décider avec l'auteur.
 4. Publier l'application Google, pour ouvrir la synchronisation à tous.

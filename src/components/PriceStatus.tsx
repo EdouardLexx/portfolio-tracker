@@ -1,27 +1,28 @@
 import type { PriceState } from '../hooks/usePortfolio'
 import { formatSyncTime } from '../utils/dates'
+import { Icon } from './ui/Icon'
 
-/** "à 14:32", next to a button that reads the prices again. */
+/** When the prices were read, on the button that reads them again. */
 export function PriceTime({ prices }: { prices: PriceState }) {
+  const text = prices.loading
+    ? 'Lecture des cours…'
+    : prices.at
+      ? `Cours lus ${formatSyncTime(prices.at)}`
+      : 'Cours pas encore lus'
   return (
-    <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-      <span>
-        {prices.loading
-          ? 'Lecture des cours…'
-          : prices.at
-            ? `Cours lus ${formatSyncTime(prices.at)}`
-            : 'Cours pas encore lus'}
-      </span>
-      <button
-        onClick={prices.refresh}
-        disabled={prices.loading}
-        aria-label="Actualiser les cours"
-        title="Actualiser les cours"
-        className="w-8 h-8 rounded-lg text-base text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
-      >
-        <span className={`inline-block ${prices.loading ? 'animate-spin' : ''}`}>↻</span>
-      </button>
-    </div>
+    <button
+      onClick={prices.refresh}
+      disabled={prices.loading}
+      title={`${text}. Actualiser`}
+      aria-label={`${text}. Actualiser les cours`}
+      className="btn btn-quiet px-2.5! text-muted font-normal! text-[0.9375rem]"
+    >
+      <Icon
+        name="refresh"
+        className={`w-5 h-5 ${prices.loading ? 'motion-safe:animate-spin' : ''}`}
+      />
+      <span className="hidden xl:inline whitespace-nowrap">{text}</span>
+    </button>
   )
 }
 
@@ -47,19 +48,15 @@ export function PriceNotice({
   const missing = loading || (error && !at) ? [] : unpriced
   if (!error && !missing.length && !outdated.length) return null
 
-  const link = 'underline font-medium hover:no-underline'
   return (
-    <div
-      role="status"
-      className="mb-6 rounded-xl px-4 py-3 text-sm space-y-1 bg-amber-50 dark:bg-amber-950 text-amber-900 dark:text-amber-200"
-    >
+    <div role="status" className="note note-warn mb-8 space-y-1">
       {error && (
         <p>
           {error}{' '}
           {at
             ? `Les montants affichés reposent sur les cours lus ${formatSyncTime(at)}.`
             : 'Tes titres ne sont donc pas comptés dans les totaux.'}{' '}
-          <button onClick={refresh} className={link}>
+          <button onClick={refresh} className="link">
             Réessayer
           </button>
         </p>
@@ -69,7 +66,7 @@ export function PriceNotice({
           Pas de cours pour {names(missing.map((p) => p.name))} :{' '}
           {missing.length > 1 ? 'ces titres ne sont pas comptés' : "ce titre n'est pas compté"} dans
           les totaux ni dans les gains.{' '}
-          <button onClick={onFix} className={link}>
+          <button onClick={onFix} className="link">
             Corriger
           </button>
         </p>

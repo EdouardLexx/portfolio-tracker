@@ -60,7 +60,7 @@ export function BankRequest() {
   const [cut, setCut] = useState<number | null>(null)
 
   const field =
-    'w-full px-3 py-2 text-sm rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100'
+    'w-full field'
 
   async function readFile(file: File | undefined) {
     setSample(null)
@@ -102,7 +102,7 @@ export function BankRequest() {
     return (
       <button
         onClick={() => setOpen(true)}
-        className="text-sm text-blue-600 dark:text-blue-400 hover:underline"
+        className="link"
       >
         Ta banque n'est pas dans la liste ? Demander son ajout
       </button>
@@ -110,23 +110,23 @@ export function BankRequest() {
   }
 
   return (
-    <div className="rounded-xl border border-gray-200 dark:border-gray-700 p-4 space-y-4">
+    <div className="rounded-xl border border-line p-4 space-y-4">
       <div>
-        <h4 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+        <h4 className="font-semibold text-ink">
           Demander l'ajout d'une banque
         </h4>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        <p className="mt-1 text-muted">
           Choisis un export de ta banque : l'application en tire un court extrait{' '}
-          <strong className="font-medium text-gray-700 dark:text-gray-300">anonymisé ici même</strong>{' '}
+          <strong className="font-medium text-ink">anonymisé ici même</strong>{' '}
           (noms, IBAN, montants, références et libellés remplacés), que tu relis
           avant de l'envoyer. La demande s'ouvre sur GitHub, où elle sera{' '}
-          <strong className="font-medium text-gray-700 dark:text-gray-300">publique</strong>{' '}
+          <strong className="font-medium text-ink">publique</strong>{' '}
           (il faut un compte GitHub).
         </p>
       </div>
 
       <div className="grid sm:grid-cols-2 gap-3">
-        <label className="text-sm text-gray-700 dark:text-gray-300 space-y-1">
+        <label className="text-ink space-y-1">
           <span>Banque ou courtier</span>
           <input
             value={bank}
@@ -135,7 +135,7 @@ export function BankRequest() {
             className={field}
           />
         </label>
-        <label className="text-sm text-gray-700 dark:text-gray-300 space-y-1">
+        <label className="text-ink space-y-1">
           <span>Type de compte</span>
           <select value={account} onChange={(e) => setAccount(e.target.value)} className={field}>
             {ACCOUNT_TYPES.map((t) => (
@@ -145,24 +145,24 @@ export function BankRequest() {
         </label>
       </div>
 
-      <label className="block text-sm text-gray-700 dark:text-gray-300 space-y-1">
+      <label className="block text-ink space-y-1">
         <span>Export CSV de la banque</span>
         <input
           type="file"
           accept=".csv,.txt,.tsv,text/csv"
           onChange={(e) => readFile(e.target.files?.[0])}
-          className="block text-sm text-gray-600 dark:text-gray-400"
+          className="block text-muted"
         />
       </label>
 
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-loss">{error}</p>}
 
       {sample && (
         <>
           <div className="space-y-1">
-            <p className="text-sm text-gray-700 dark:text-gray-300">
+            <p className="text-ink">
               Extrait anonymisé : {sample.sampleRows} lignes sur {sample.rowCount}.{' '}
-              <span className="text-amber-700 dark:text-amber-400">
+              <span className="text-warn">
                 Vérifie qu'il ne reste ni nom, ni numéro de compte, ni rien de personnel ;
                 tu peux corriger directement.
               </span>
@@ -172,10 +172,10 @@ export function BankRequest() {
               onChange={(e) => setText(e.target.value)}
               rows={8}
               spellCheck={false}
-              className={`${field} font-mono text-xs whitespace-pre`}
+              className={`${field} font-mono text-[0.9375rem] whitespace-pre`}
             />
           </div>
-          <label className="block text-sm text-gray-700 dark:text-gray-300 space-y-1">
+          <label className="block text-ink space-y-1">
             <span>Commentaire (facultatif)</span>
             <textarea
               value={note}
@@ -192,18 +192,18 @@ export function BankRequest() {
         <button
           onClick={send}
           disabled={!sample || !bank.trim()}
-          className="px-4 py-2 text-sm rounded-lg bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 hover:bg-gray-800 dark:hover:bg-gray-200 disabled:opacity-50"
+          className="btn btn-primary disabled:opacity-50"
         >
           Ouvrir la demande sur GitHub
         </button>
         <button
           onClick={() => setOpen(false)}
-          className="px-3 py-2 text-sm rounded-lg text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+          className="btn btn-quiet"
         >
           Annuler
         </button>
         {cut !== null && (
-          <span className="text-xs text-gray-500 dark:text-gray-400">
+          <span className="text-[0.9375rem] text-muted">
             Extrait réduit à {cut} lignes pour tenir dans le lien.
           </span>
         )}

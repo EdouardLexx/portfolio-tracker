@@ -1,156 +1,243 @@
+import { useState } from 'react'
 import type { Position } from '../types'
 import { ACCOUNTS } from '../types'
+import { useIsNarrow } from '../hooks/useIsNarrow'
+import { classColor, classOf } from '../utils/assetClass'
 import {
   formatEUR,
-  formatNumber,
   formatMoney,
   formatQuantity,
-  readableTextOn,
+  formatSignedEUR,
+  formatSignedPercent,
 } from '../utils/formatters'
-import { hasMarketChart } from '../utils/instrumentChart'
+import { Section } from './ui/Section'
+import { toneOf } from '../utils/tone'
+
+type Sort = 'value' | 'gain' | 'percent' | 'annual' | 'day' | 'name'
+
+const SORTS: { id: Sort; label: string }[] = [
+  { id: 'value', label: 'Valeur' },
+  { id: 'gain', label: 'Gain en euros' },
+  { id: 'percent', label: 'Gain en %' },
+  { id: 'annual', label: 'Gain par an' },
+  { id: 'day', label: 'Dernière séance' },
+  { id: 'name', label: 'Nom' },
+]
 
 interface PositionsTableProps {
   positions: Position[]
   showAccount: boolean
-  /** Opens the chart of a listed line; gold, savings and cash have none. */
-  onSelect?: (position: Position) => void
+  /** Change of the last session by position, in percent. */
+  dayPercent: Map<string, number>
+  onSelect: (position: Position) => void
 }
 
-/** No price: no value and no gain to show, rather than a zero. */
-const NO_VALUE = <span className="font-normal text-gray-400 dark:text-gray-500">—</span>
+const accountNames = (p: Position) =>
+  p.accounts.map((a) => ACCOUNTS.find((m) => m.kind === a)?.shortLabel ?? a).join(', ')
 
-export function PositionsTable({ positions, showAccount, onSelect }: PositionsTableProps) {
+export function PositionsTable({
+  positions,
+  showAccount,
+  dayPercent,
+  onSelect,
+}: PositionsTableProps) {
+  const narrow = useIsNarrow()
+  const [sort, setSort] = useState<Sort>('value')
+  const [reversed, setReversed] = useState(false)
+
+  const keyOf = (p: Position): number => {
+    switch (sort) {
+      case 'gain':
+        return p.priced ? p.pnlEUR : -Infinity
+      case 'percent':
+        return p.priced ? p.pnlPercent : -Infinity
+      case 'annual':
+        return p.annualPercent ?? -Infinity
+      case 'day':
+        return dayPercent.get(p.key) ?? -Infinity
+      default:
+        return p.currentValueEUR
+    }
+  }
+  const rows = [...positions].sort((a, b) => {
+    const order = sort === 'name' ? a.name.localeCompare(b.name) : keyOf(b) - keyOf(a) || 0
+    return reversed ? -order : order
+  })
+
+  const pick = (next: Sort) => {
+    setReversed(next === sort ? !reversed : false)
+    setSort(next)
+  }
+
+  const swatch = (p: Position) => (
+    <span
+      className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+      style={{ backgroundColor: classColor(classOf(p.account)) }}
+    />
+  )
+
+  if (narrow) {
+    return (
+      <Section
+        title="Positions"
+        aside={
+          <label className="flex items-center gap-2 text-[0.9375rem]">
+            <span className="text-muted">Trier par</span>
+            <select
+              value={sort}
+              onChange={(e) => {
+                setReversed(false)
+                setSort(e.target.value as Sort)
+              }}
+              className="field w-auto! min-h-9 py-1 pr-1"
+            >
+              {SORTS.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        }
+      >
+        <ul className="-mt-2 divide-y divide-line">
+          {rows.map((p) => {
+            const shownPercent =
+              sort === 'annual'
+                ? p.annualPercent
+                : sort === 'day'
+                  ? (dayPercent.get(p.key) ?? null)
+                  : p.pnlPercent
+            return (
+              <li key={p.key}>
+                <button
+                  onClick={() => onSelect(p)}
+                  className="w-full grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 py-3 text-left"
+                >
+                  {swatch(p)}
+                  <span className="font-medium truncate">{p.name}</span>
+                  <span className="text-right font-semibold whitespace-nowrap">
+                    {p.priced ? formatEUR(p.currentValueEUR) : 'sans cours'}
+                  </span>
+                  <span className="col-start-2 text-[0.9375rem] text-muted truncate">
+                    {formatQuantity(p.quantity)} × {formatEUR(p.priced ? p.currentPriceEUR : p.avgCostEUR)}
+                  </span>
+                  <span
+                    className={`text-right text-[0.9375rem] whitespace-nowrap ${p.priced ? toneOf(shownPercent ?? 0) : 'text-muted'}`}
+                  >
+                    {!p.priced
+                      ? 'à corriger'
+                      : `${sort === 'annual' || sort === 'day' ? '' : `${formatSignedEUR(p.pnlEUR)}, `}${
+                          shownPercent == null ? '—' : formatSignedPercent(shownPercent, 1)
+                        }${sort === 'annual' && shownPercent != null ? ' par an' : ''}`}
+                  </span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      </Section>
+    )
+  }
+
+  const head = (id: Sort, label: string, right = true) => (
+    <th
+      className={right ? 'num' : ''}
+      aria-sort={sort === id ? (reversed !== (id === 'name') ? 'ascending' : 'descending') : undefined}
+    >
+      <button
+        onClick={() => pick(id)}
+        className={`hover:text-ink ${sort === id ? 'text-ink font-semibold' : ''}`}
+      >
+        {sort === id && (
+          <span aria-hidden>{reversed !== (id === 'name') ? '↑' : '↓'} </span>
+        )}
+        {label}
+      </button>
+    </th>
+  )
+
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-xl border border-gray-100 dark:border-gray-800 shadow-sm overflow-hidden">
-      <div className="p-5 border-b border-gray-100 dark:border-gray-800">
-        <h3 className="text-lg font-semibold">Positions</h3>
-      </div>
+    <Section title="Positions">
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="data">
           <thead>
-            <tr className="bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 text-left">
-              <th className="px-4 py-3 font-medium">Nom</th>
-              {showAccount && <th className="px-4 py-3 font-medium">Compte</th>}
-              <th className="px-4 py-3 font-medium text-right">Qté</th>
-              <th className="px-4 py-3 font-medium text-right">PRU</th>
-              <th className="px-4 py-3 font-medium text-right">Coût</th>
-              <th className="px-4 py-3 font-medium text-right">Prix</th>
-              <th className="px-4 py-3 font-medium text-right">Total</th>
-              <th className="px-4 py-3 font-medium text-right">P&L</th>
-              <th className="px-4 py-3 font-medium text-right">%Perf</th>
-              <th className="px-4 py-3 font-medium text-right">% par an</th>
+            <tr>
+              {head('name', 'Nom', false)}
+              <th className="num">Quantité</th>
+              <th className="num">Prix d'achat</th>
+              <th className="num">Cours</th>
+              {head('day', 'Séance')}
+              {head('value', 'Valeur')}
+              {head('gain', 'Gain')}
+              {head('percent', 'Gain en %')}
+              {head('annual', 'Par an')}
             </tr>
           </thead>
           <tbody>
-            {positions.map((pos) => {
-              const positive = pos.pnlEUR >= 0
-              const color = positive ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500 dark:text-red-400'
-              const foreign = pos.currency !== 'EUR'
-              const selectable = onSelect != null && hasMarketChart(pos.ticker)
-
+            {rows.map((p) => {
+              const foreign = p.currency !== 'EUR'
+              const day = dayPercent.get(p.key)
               return (
                 <tr
-                  key={pos.key}
-                  onClick={selectable ? () => onSelect(pos) : undefined}
-                  className={`border-t border-gray-50 dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/60 transition-colors ${
-                    selectable ? 'cursor-pointer' : ''
-                  }`}
+                  key={p.key}
+                  onClick={() => onSelect(p)}
+                  className="cursor-pointer hover:bg-sunken/60"
                 >
-                  <td className="px-4 py-3">
-                    {selectable ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onSelect(pos)
-                        }}
-                        className="font-medium text-left text-gray-900 dark:text-gray-100 hover:text-blue-600 dark:hover:text-blue-400 hover:underline"
-                        title="Voir le cours"
-                      >
-                        {pos.name}
-                      </button>
-                    ) : (
-                      <div className="font-medium text-gray-900 dark:text-gray-100">{pos.name}</div>
-                    )}
-                    <div className="text-xs text-gray-400 dark:text-gray-500">
-                      {pos.ticker || pos.isin}
-                    </div>
-                  </td>
-                  {showAccount && (
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {pos.accounts.map((a) => {
-                          const meta = ACCOUNTS.find((m) => m.kind === a)
-                          return (
-                            <span
-                              key={a}
-                              className="text-xs px-2 py-0.5 rounded-full font-medium"
-                              style={{
-                                backgroundColor: meta?.color,
-                                color: readableTextOn(meta?.color ?? '#9ca3af'),
-                              }}
-                            >
-                              {meta?.shortLabel ?? a}
-                            </span>
-                          )
-                        })}
-                      </div>
-                    </td>
-                  )}
-                  <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-300 tabular-nums">
-                    {formatQuantity(pos.quantity)}
-                  </td>
-                  <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-300 tabular-nums">
-                    <div>{formatEUR(pos.avgCostEUR)}</div>
-                    {foreign && (
-                      <div className="text-xs text-gray-400 dark:text-gray-500">
-                        {formatMoney(pos.avgCostLocal, pos.currency)}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-300 tabular-nums">
-                    {formatEUR(pos.totalCostEUR)}
-                  </td>
-                  <td className="px-4 py-3 text-right text-gray-700 dark:text-gray-300 tabular-nums">
-                    {pos.priced ? (
-                      <>
-                        <div>{formatEUR(pos.currentPriceEUR)}</div>
-                        {foreign && (
-                          <div className="text-xs text-gray-400 dark:text-gray-500">
-                            {formatMoney(pos.currentPriceLocal, pos.currency)}
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <span className="text-amber-600 dark:text-amber-400 text-xs">sans cours</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right font-medium text-gray-900 dark:text-gray-100 tabular-nums">
-                    {pos.priced ? formatEUR(pos.currentValueEUR) : NO_VALUE}
-                  </td>
-                  <td
-                    className={`px-4 py-3 text-right font-medium tabular-nums ${color}`}
-                  >
-                    {pos.priced ? `${positive ? '+' : ''}${formatEUR(pos.pnlEUR)}` : NO_VALUE}
-                  </td>
-                  <td
-                    className={`px-4 py-3 text-right font-medium tabular-nums ${color}`}
-                  >
-                    {pos.priced ? `${positive ? '+' : ''}${formatNumber(pos.pnlPercent)}%` : NO_VALUE}
-                  </td>
-                  <td
-                    className={`px-4 py-3 text-right font-medium tabular-nums ${color}`}
-                  >
-                    {pos.annualPercent == null ? (
-                      <span
-                        className="text-gray-400 dark:text-gray-500"
-                        title={pos.priced ? "Détenu depuis moins d'un an" : 'Sans cours'}
-                      >
-                        —
+                  <td className="max-w-72">
+                    <span className="flex items-center gap-2.5">
+                      {swatch(p)}
+                      <span className="min-w-0">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onSelect(p)
+                          }}
+                          className="block max-w-full truncate font-semibold text-left"
+                        >
+                          {p.name}
+                        </button>
+                        <span className="block truncate text-muted">
+                          {p.ticker || p.isin}
+                          {showAccount && `, ${accountNames(p)}`}
+                        </span>
                       </span>
-                    ) : (
-                      `${formatNumber(pos.annualPercent)}%`
+                    </span>
+                  </td>
+                  <td className="num">{formatQuantity(p.quantity)}</td>
+                  <td className="num">
+                    {formatEUR(p.avgCostEUR)}
+                    {foreign && (
+                      <span className="block text-muted">
+                        {formatMoney(p.avgCostLocal, p.currency)}
+                      </span>
                     )}
+                  </td>
+                  <td className="num">
+                    {p.priced ? formatEUR(p.currentPriceEUR) : <span className="text-warn">sans cours</span>}
+                    {p.priced && foreign && (
+                      <span className="block text-muted">
+                        {formatMoney(p.currentPriceLocal, p.currency)}
+                      </span>
+                    )}
+                  </td>
+                  <td className={`num ${toneOf(day ?? 0)}`}>
+                    {day == null ? '—' : formatSignedPercent(day)}
+                  </td>
+                  <td className="num font-semibold">
+                    {p.priced ? formatEUR(p.currentValueEUR) : '—'}
+                  </td>
+                  <td className={`num font-medium ${p.priced ? toneOf(p.pnlEUR) : 'text-muted'}`}>
+                    {p.priced ? formatSignedEUR(p.pnlEUR) : '—'}
+                  </td>
+                  <td className={`num font-medium ${p.priced ? toneOf(p.pnlEUR) : 'text-muted'}`}>
+                    {p.priced ? formatSignedPercent(p.pnlPercent) : '—'}
+                  </td>
+                  <td
+                    className={`num ${toneOf(p.annualPercent ?? 0)}`}
+                    title={p.annualPercent == null ? "Détenu depuis moins d'un an, ou sans cours" : undefined}
+                  >
+                    {p.annualPercent == null ? '—' : formatSignedPercent(p.annualPercent)}
                   </td>
                 </tr>
               )
@@ -158,6 +245,6 @@ export function PositionsTable({ positions, showAccount, onSelect }: PositionsTa
           </tbody>
         </table>
       </div>
-    </div>
+    </Section>
   )
 }
