@@ -9,6 +9,9 @@ const CACHE_MAX_ENTRIES = 5_000
 const QUOTE_BATCH = 50
 const RETRY_DELAYS = [500, 1500]
 
+/** Each one is a call of its own to Yahoo, unlike quotes. */
+const MAX_PROFILES_PER_REQUEST = 12
+
 /** Bounds every list parameter, so one request cannot fan out without limit. */
 const MAX_ITEMS_PER_REQUEST = 100
 
@@ -127,6 +130,33 @@ function dailyRows(result) {
     if (row) row.split = (row.split ?? 1) * ratio
   }
   return rows
+}
+
+/** Shares come as fractions of one; sent as percentages. */
+const percent = (fraction) =>
+  typeof fraction === 'number' && fraction > 0 ? Math.round(fraction * 10_000) / 100 : null
+
+function describeProfile(symbol, { price, assetProfile, topHoldings, fundProfile }) {
+  const sectors = {}
+  for (const entry of topHoldings?.sectorWeightings ?? []) {
+    for (const [sector, weight] of Object.entries(entry)) {
+      if (percent(weight)) sectors[sector] = percent(weight)
+    }
+  }
+  return {
+    symbol,
+    name: tidyName(price?.longName || price?.shortName || symbol),
+    type: price?.quoteType ?? null,
+    country: assetProfile?.country ?? null,
+    sector: assetProfile?.sectorKey ?? assetProfile?.sector ?? null,
+    category: fundProfile?.categoryName ?? null,
+    sectors,
+    holdings: (topHoldings?.holdings ?? []).flatMap((h) =>
+      percent(h.holdingPercent)
+        ? [{ symbol: h.symbol || null, name: h.holdingName ?? h.symbol, percent: percent(h.holdingPercent) }]
+        : []
+    ),
+  }
 }
 
 const toIso = (time) => {
@@ -467,6 +497,44 @@ export function createApi(yahooFinance, { retryDelays = RETRY_DELAYS } = {}) {
       res.json(rates)
     } catch (err) {
       fail(res, 'fx rates', err)
+    }
+  })
+
+  /**
+   * What stands behind a listing: a company's country and sector, a fund's
+   * sectors and first holdings. One Yahoo call per symbol, so few at a time,
+   * and kept for a day: none of it moves faster.
+   */
+  app.get('/api/profile', async (req, res) => {
+    try {
+      const symbols = [...new Set(listParam(req.query.symbols, SYMBOL))]
+      if (!symbols.length) return res.json([])
+      if (symbols.length > MAX_PROFILES_PER_REQUEST) {
+        return res
+          .status(400)
+          .json({ error: `au plus ${MAX_PROFILES_PER_REQUEST} éléments par requête` })
+      }
+      const settled = await Promise.allSettled(
+        symbols.map((symbol) =>
+          cached(`profile:${symbol}`, 24 * 3600_000, () =>
+            yahooFinance.quoteSummary(
+              symbol,
+              { modules: ['price', 'assetProfile', 'topHoldings', 'fundProfile'] },
+              // One field Yahoo changes must not cost the whole answer.
+              { validateResult: false }
+            )
+          )
+        )
+      )
+      if (settled.every((r) => r.status === 'rejected')) throw settled[0].reason
+      if (settled.some((r) => r.status === 'rejected')) partial(res)
+      res.json(
+        settled.flatMap((r, i) =>
+          r.status === 'fulfilled' && r.value ? [describeProfile(symbols[i], r.value)] : []
+        )
+      )
+    } catch (err) {
+      fail(res, 'profiles', err)
     }
   })
 
