@@ -29,12 +29,14 @@ simplement l'onglet.
 
 Tout reste sur votre ordinateur, dans votre navigateur. Seuls les codes des
 titres (ISIN, symboles) sont envoyés à Yahoo Finance pour obtenir les cours.
-Vider les données de navigation efface le portefeuille.
+Vider les données de navigation efface le portefeuille : pensez à la sauvegarde
+(onglet Données).
 
 ## Limites à connaître
 
-- Les **ventes ne sont pas prises en compte** : si vous avez déjà vendu des
-  titres, les chiffres affichés seront faux.
+- Les **ventes** sont prises en compte pour DEGIRO et Trade Republic, pas encore
+  pour les avis PDF de Boursorama ni les envois de cryptos.
+- Les **dividendes** ne sont pas suivis.
 - Les cours viennent d'une API Yahoo Finance non officielle, qui peut être
   indisponible par moments.
 - Cet outil ne constitue pas un conseil en investissement.

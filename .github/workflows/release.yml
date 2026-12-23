@@ -25,6 +25,17 @@ jobs:
         with:
           bun-version: 1.4.2
       - run: npm ci
+      # The app shows the version of package.json: it has to be the tag's.
+      - name: Version de package.json identique au tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$version" != "${{ github.ref_name }}" ]; then
+            echo "package.json annonce $version, le tag ${{ github.ref_name }}." >&2
+            exit 1
+          fi
+      - run: npm run lint
+      - run: npm test
       - run: npm run package
       # A raw binary downloaded by a browser loses its executable bit; an
       # archive keeps it.

@@ -5,16 +5,6 @@ Détails des problèmes : `docs/PROJECT_STATUS.md`, section *Known issues*.
 
 ## 🔴 Critical
 
-### Trancher la convention de frais et aligner les parseurs
-*Bug — cohérence financière.*
-`amountEUR` inclut les frais pour le PEA et Ledger, les exclut pour DEGIRO
-(colonne « Montant EUR », brut converti). La performance DEGIRO est donc
-légèrement flattée et les comptes ne sont pas comparables entre eux.
-Fichiers : `src/parsers/degiroCsv.ts` (colonne 15 « Montant négocié EUR » comme
-alternative), `src/parsers/boursoramaPdf.ts`, `src/parsers/ledgerCsv.ts`.
-Dépendance : décision utilisateur — modifier ceci change tous les chiffres
-historiques affichés.
-
 ### Vérifier `dist/` avant tout déploiement
 *Risque — confidentialité.*
 `public/Transactions.csv` n'est plus versionné, mais s'il existe localement, un
@@ -24,16 +14,6 @@ Fichiers : `public/Transactions.csv`, `src/hooks/usePortfolio.ts`
 Dépendance : uniquement si un déploiement est envisagé.
 
 ## 🟠 High
-
-### Harnais de test sur les calculs financiers
-*Amélioration — fiabilité.*
-Aucun test n'existe, aucune dépendance de test n'est installée. Les modules
-concernés sont déjà des fonctions pures, donc directement testables.
-Cibles prioritaires : `src/utils/performance.ts` (report des flux, indices
-reportés, cas à prix constant), `src/utils/calculations.ts` (positions, frais,
-CAGR conditionnel), `src/parsers/shared.ts` (fusion des jumeaux),
-`src/utils/projection.ts` (TRI sur cas connus).
-Contexte : le bug TWR corrigé récemment aurait été pris par un test.
 
 ### Synchronisation entre appareils — étapes 2 et 3
 *Fonctionnalité planifiée, plan validé par l'auteur.* L'étape 1 (fichier de
@@ -60,33 +40,10 @@ Les ventes DEGIRO et Trade Republic sont gérées (prix moyen pondéré, plus-va
 réalisée nette de frais, comptée dans le gain). Restent :
 - les avis de **vente** du PEA Boursorama (PDF) : encore ignorés, faute d'un
   exemple réel pour en lire les totaux sans deviner ;
-- les `OUT` Ledger : des envois, pas forcément des ventes ; toujours ignorés ;
-- le pourcentage de Patrimoine (« de l'apport ») divise par l'apport **net**
-  des ventes, celui d'Investissements par le total des achats : après de
-  grosses ventes, les deux diffèrent. Choisir une base commune avec l'auteur.
+- les `OUT` Ledger : des envois, pas forcément des ventes ; toujours ignorés,
+  sauf les transferts entre comptes de l'utilisateur. À décider avec l'auteur.
 
 ## 🟡 Medium
-
-### Ne pas ranger un compte-titres Boursorama dans DEGIRO
-*Bug — attribution de compte.*
-Un avis d'opéré Boursorama sans la mention « Compte PEA » est attribué au compte
-DEGIRO (`boursoramaPdf.ts`, `account = … ? 'pea' : 'degiro'`). Il faudrait un
-compte « CTO Boursorama » dans `ACCOUNTS`, ou refuser le fichier.
-Fichiers : `src/parsers/boursoramaPdf.ts`, `src/types/index.ts`.
-
-### Reconnaître un relevé Boursorama qui n'est pas le Livret A
-*Bug — attribution de compte.*
-Tout CSV de compte Boursorama (`Date opération` + `Libellé compte`) est traité
-comme le Livret A : un relevé de compte courant y serait additionné. La colonne
-`Libellé compte` permet de vérifier le livret.
-Fichier : `src/parsers/boursoramaAccountCsv.ts`.
-
-### Accepter l'export DEGIRO en anglais
-*Amélioration — portée.*
-La détection exige les en-têtes français (« Date », « Produit ») ; un compte
-DEGIRO réglé en anglais exporte « Product » et le fichier est refusé. Les
-colonnes étant lues par position, reconnaître les deux en-têtes suffirait.
-Fichier : `src/parsers/degiroCsv.ts` (`isDegiroCsv`).
 
 ### Choisir la cotation de la place d'exécution
 *Bug — affichage.*
@@ -98,17 +55,12 @@ bonne cotation (`XAMS` → `.AS`, `XPAR` → `.PA`…).
 Fichiers : `server/api.js` (`/api/resolve`, fonction `score`),
 `src/parsers/degiroCsv.ts`.
 
-### Ne plus supposer un patrimoine parti de zéro
-*Bug latent.*
-`growthPerYear = currentValue / years` serait faux si un import démarrait sur un
-solde existant.
-Fichier : `src/utils/projection.ts`, `wealthStats`.
+### Vérifier sur de vrais fichiers
+*Vérification.* Trois lectures n'ont été testées que sur des fichiers inventés :
+l'export DEGIRO en anglais, les quantités à quatre chiffres des avis Boursorama
+(« 1 250 »), et l'enregistrement d'un split par DEGIRO ou Trade Republic.
 
 ## 🟢 Low
-
-### Activer `strict` en TypeScript
-Aucun `strict` n'est déclaré dans `tsconfig*.json`. L'activer révélera sans doute
-des `null` non gardés, notamment autour des cotations manquantes.
 
 ### Suivre la prime numismatique de l'or
 Les pièces sont valorisées au poids d'or fin ; elles s'échangent au-dessus.
@@ -157,8 +109,8 @@ Discutées, non engagées. Ne pas traiter comme des tâches.
 - **Classes d'actifs supplémentaires** — immobilier, assurance-vie, comptes
   courants. Déjà annoncées en pointillés sur la page Patrimoine
   (`src/pages/Wealth.tsx`, tableau `CLASSES`), aucune n'est implémentée.
-- **Suivi des dividendes.** Absents des relevés de transactions ; demanderait une
-  autre source.
+- **Suivi des dividendes.** Présents dans l'export Trade Republic (ignorés à
+  l'import) et dans le relevé de compte DEGIRO, absents des avis Boursorama.
 - **Découpage du bundle.** pdf.js est déjà chargé à la demande ; le script
   principal (≈ 820 ko, surtout Recharts et React) déclenche encore
   l'avertissement de 500 ko de Vite. Sans gêne en local.

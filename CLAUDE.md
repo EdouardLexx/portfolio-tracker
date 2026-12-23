@@ -12,13 +12,16 @@ positions avec des cours en direct et calcule performance et répartition.
 
 Fonctionnalités réellement présentes :
 
-- import de relevés (CSV DEGIRO, CSV Trade Republic, PDF Boursorama, CSV
-  Ledger Live, CSV compte Boursorama) et saisie manuelle (or, cash, versements Livret A) ;
+- import de relevés (CSV DEGIRO français ou anglais, CSV Trade Republic, PDF
+  Boursorama PEA et compte-titres, CSV Ledger Live, CSV Livret A Boursorama) et saisie manuelle (or, cash, versements Livret A) ;
 - déduplication à l'import, historique cumulatif ;
 - valorisation multi-devises via Yahoo Finance ;
 - ventes (DEGIRO, Trade Republic) au prix moyen pondéré, plus-values réalisées
   comptées dans le gain ;
-- performance TWR comparée au S&P 500 et au Nasdaq 100 ;
+- divisions d'actions (splits) appliquées aux quantités (`src/utils/splits.ts`) ;
+- performance TWR comparée au S&P 500 et au Nasdaq 100, convertis en euros ;
+- derniers cours connus gardés en cache, titres sans cours signalés et exclus
+  des totaux, symbole Yahoo corrigeable à la main (page Données) ;
 - courbes de valeur, répartition, frais, projection à 10 ans ;
 - thème clair/sombre ;
 - mode discret : masque montants et quantités, garde les pourcentages ;
@@ -37,7 +40,8 @@ Fonctionnalités réellement présentes :
 Utilisateur visé : le propriétaire du portefeuille, seul. Aucune authentification,
 aucun multi-utilisateur.
 
-État : fonctionnel en local, utilisé au quotidien. **Aucun test automatisé.**
+État : fonctionnel en local, utilisé au quotidien. Calculs, parseurs, synchro et
+serveur couverts par des tests (`npm test`), exécutés avant toute publication.
 
 Licence : **AGPL-3.0-or-later**, titulaire EdouardLexx (`LICENSE`).
 
@@ -48,7 +52,7 @@ Licence : **AGPL-3.0-or-later**, titulaire EdouardLexx (`LICENSE`).
 - **Back** : Node + Express 5, proxy vers Yahoo Finance (`yahoo-finance2` v4).
 - **Base de données** : aucune. Persistance = `localStorage` du navigateur.
 - **Librairies clés** : `papaparse` (CSV), `pdfjs-dist` (PDF), `recharts`.
-- **Outils** : `oxlint`, `tsc -b`, `concurrently` ; Bun pour fabriquer les
+- **Outils** : `oxlint`, `tsc -b` (strict), `vitest`, `concurrently` ; Bun pour fabriquer les
   exécutables.
 - **Exécution** : Node via nvm. En développement, front sur `:5173` et API sur
   `:3001` ; l'exécutable et `npm start` servent tout sur `127.0.0.1:4719`.
@@ -57,10 +61,12 @@ Licence : **AGPL-3.0-or-later**, titulaire EdouardLexx (`LICENSE`).
 
 ```
 server.js            entrée de développement : l'API sur :3001
-server/api.js        routes Express (proxy Yahoo + taux Livret A)
+server/api.js        routes Express (proxy Yahoo + taux Livret A) ;
+                     units.js = pence et centimes, crypto.js = noms Yahoo
 server/standalone.js entrée de l'exécutable : API + interface sur :4719
 api/index.js         relais des cours en ligne (Vercel) : server/api.js
-                     derrière un filtre d'origine ; vercel.json, vercel/
+                     derrière un filtre d'origine et une limite par adresse ;
+                     vercel.json, vercel/
 scripts/             licences tierces, embarquement de dist/, compilation
                      des exécutables ; licenses/bun.md = licence de Bun
 .github/workflows/   fabrication, test et publication des exécutables
@@ -68,13 +74,17 @@ public/              statique ; Transactions.csv = amorçage local, ignoré par 
 src/types/           modèle de données unique (Transaction, Position…)
 src/parsers/         un fichier par source + shared.ts (fusion dédupliquée)
 src/utils/           calculs purs : positions, TWR, projection, emprunts,
-                     stockage, formats, saisie des montants, dates locales
-src/hooks/           usePortfolio (orchestrateur), useTheme, useDiscreet,
-                     useInstrument (fiche d'un titre)
+                     stockage, formats, saisie des montants, dates locales ;
+                     marketData = chargement des cours, importFiles = imports
+src/hooks/           usePortfolio (orchestrateur), usePortfolioStore
+                     (stockage), useMarketData (cours), useDriveSync,
+                     useTheme, useDiscreet, useInstrument (fiche d'un titre)
 src/api/             client HTTP vers /api ; googleDrive.ts = connexion
                      Google et dossier « Portfolio Manager » du Drive
 src/pages/           Wealth, Investments, Gold, Savings, Loans, Data
-src/components/      graphes et blocs réutilisables
+src/components/      graphes et blocs réutilisables ; datapage/ = blocs de la
+                     page Données (jamais « data/ », ignoré par git)
+src/test/            lignes fictives pour les tests ; tests à côté du code
 ```
 
 ## Development commands
@@ -87,10 +97,10 @@ npm run package             # exécutables des 4 plateformes (demande Bun)
 npm run server              # API seule
 npm run build               # tsc -b && vite build
 npm run lint                # oxlint
+npm test                    # tests (vitest)
 npx tsc -b --noEmit         # vérification de types seule
 ```
 
-Pas de tests, pas de migrations : aucune commande correspondante n'existe.
 Node doit être disponible (`export PATH="$HOME/.local/bin:$PATH"` si nvm n'est
 pas chargé).
 
@@ -107,13 +117,20 @@ pas chargé).
    (`FILE_SOURCES` dans `src/pages/Data.tsx`) et le tableau du README.
 4. **Les identifiants de transaction** se construisent avec `makeTransactionId`
    (`src/parsers/shared.ts`) pour hériter de la déduplication.
-5. `usePortfolio` est le seul orchestrateur : état, réseau, persistance.
-   Deux délégations : les cours éphémères de la fiche d'un titre
-   (`useInstrument`, rien n'y touche le portefeuille), et la synchronisation
-   Drive (`useDriveSync`, appelé par `usePortfolio`, qui ne modifie les données
-   que par son `applyData`).
+5. `usePortfolio` est le seul orchestrateur ; il délègue le stockage à
+   `usePortfolioStore`, les cours à `useMarketData` et la synchronisation à
+   `useDriveSync` (qui ne modifie les données que par son `applyData`).
+   `useInstrument` (fiche d'un titre) ne touche pas le portefeuille.
+   **Toute modification passe par un `commit…` de `usePortfolioStore`**, qui
+   repart de ce qui est stocké à cet instant : partir de l'état affiché
+   effacerait ce qu'un autre onglet, ou l'utilisateur pendant un import, vient
+   d'écrire.
 6. Le serveur ne fait que **proxy + cache** (et, dans l'exécutable, servir
-   l'interface). Aucune logique métier côté serveur.
+   l'interface). Aucune logique métier côté serveur : il ne corrige que les
+   bizarreries de Yahoo (unités, dates, noms de cryptos).
+7. **Une panne n'est jamais une valeur.** Prix, taux ou devise inconnus valent
+   `null` ou « sans cours », jamais 0 ni 1 : un titre sans cours sort des totaux
+   avec son coût, et l'interface le dit (`PriceNotice`).
 
 ## Financial/business rules
 
@@ -125,21 +142,29 @@ affichés : vérifier avant de toucher.
   titres au **prix moyen pondéré** (`replayLines`, ordre chronologique) ; la
   plus-value réalisée, nette de frais, entre dans le **gain total** (latent +
   réalisé), rapporté au total des achats. Encore **ignorés** : avis PDF
-  « VENTE COMPTANT » du PEA, `OUT` Ledger, opérations non confirmées. Un
+  « VENTE COMPTANT » de Boursorama, `OUT` Ledger (sauf transfert entre comptes
+  de l'utilisateur, reconnu à son identifiant commun et neutralisé), opérations
+  non confirmées. Un
   retrait de Livret A ou de cash n'est pas une vente (quantité 1).
-- **Prix de revient** = `amountEUR`, en euros historiques réels.
-  **L'inclusion des frais diffère selon la source** (voir `docs/ARCHITECTURE.md`,
-  section Frais) : DEGIRO les **exclut**, PEA et Ledger les **incluent**.
+- **Prix de revient** = `costOf(tx)` (`src/utils/cost.ts`), en euros historiques
+  réels, **frais inclus pour toutes les sources**. Ne jamais sommer `amountEUR`
+  directement : pour un achat DEGIRO il est stocké hors frais, car il fait
+  partie de l'identifiant de la ligne.
+- **Splits** : les lignes stockées restent celles du courtier ; `applySplits`
+  les ramène aux actions d'aujourd'hui avant tout calcul, et retire les lignes
+  par lesquelles DEGIRO ou Trade Republic enregistrent la division.
 - **Agrégation par symbole puis ISIN** (`tx.symbol || tx.isin || tx.productName`),
   jamais par nom de produit : un fonds renommé reste la même ligne.
 - **Déduplication par nombre d'occurrences**, pas par présence : les exécutions
   fractionnées d'un même ordre partagent un identifiant et sont comptées.
-- **Devises** : `toEur(montant, devise, rates)`, où `rates` = unités par 1 EUR.
+- **Devises** : `toEur(montant, devise, rates)`, où `rates` = unités par 1 EUR ;
+  `null` si le taux est inconnu. Les prix en pence arrivent déjà en livres.
 - **Intérêts** (`interestEUR`) augmentent le solde sans entrer dans le prix de
   revient.
-- **CAGR** : calculé seulement si la détention dépasse un an, sinon `null`.
+- **Rendement par an** (`annualPercent`) : taux de rentabilité interne, pondéré
+  par la date de chaque achat et vente ; `null` sous un an de détention.
 - **TWR** (`src/utils/performance.ts`) : rendements quotidiens chaînés, apports
-  neutralisés. Un jour non valorisable **reporte** ses flux au jour suivant ; les
+  neutralisés ; un achat compte en début de journée, une vente en fin. Un jour non valorisable **reporte** ses flux au jour suivant ; les
   indices sont reportés à leur dernière valeur connue.
 - **Or** : valorisé au **poids d'or fin** (20 CHF = 5,80645 g) depuis `GC=F`
   (USD/once) converti en euros. La prime numismatique n'est pas suivie.
@@ -148,7 +173,9 @@ affichés : vérifier avant de toucher.
   manuelle à défaut. **Sans mouvement, pas de position** : un solde saisi alors
   qu'aucun mouvement n'existe devient un mouvement « Solde de départ »
   (`buildSavingsDeposit(…, 'opening')`), compté comme apport ; les intérêts se
-  mesurent à partir de lui.
+  mesurent à partir de lui. Un solde saisi avance avec les versements
+  enregistrés ensuite. Un relevé importé **remplace** les saisies de la période
+  qu'il couvre (`replaceTypedSavings`).
 - **Emprunts** (`src/utils/loans.ts`) : modèle à part (`Loan`), jamais des
   `Transaction`. Taux fixe, taux mensuel = nominal / 12, intérêts arrondis au
   centime chaque mois, dernière échéance absorbe les arrondis. La durée inclut
@@ -193,6 +220,9 @@ affichés : vérifier avant de toucher.
 - La suppression de lignes se fait **par position**, jamais par identifiant
   (les fills jumeaux partagent un identifiant).
 - Le report des flux et des indices dans le calcul TWR.
+- Les identifiants des lignes déjà stockées : un changement de modèle passe par
+  `src/utils/upgrade.ts`, appliqué à chaque lecture (navigateur, sauvegarde,
+  Drive).
 - `public/Transactions.csv` est ignoré par git mais, s'il existe localement,
   **part dans le build** : ne pas déployer un `dist/` construit avec lui.
 - **Dépôt public** : ne jamais écrire dans le code, les commentaires ou la
@@ -241,14 +271,15 @@ affichés : vérifier avant de toucher.
   atteignable) : il faut réécrire l'historique **et** recréer le dépôt.
 - **Release** : l'auteur pousse un tag `vX.Y.Z` ; `.github/workflows/release.yml`
   fabrique, teste et publie les exécutables. Jamais de release depuis le poste.
+  Le numéro doit être celui de `package.json` (affiché dans l'application).
   Vérifier l'état par `gh run list --workflow=release.yml --limit 3`, sans
   attente bloquante (`gh run watch`).
 
-## Testing without a test suite
+## Testing
 
-- Fonction pure de `src/utils/` ou `src/parsers/` : script jetable hors du
-  dépôt, lancé par `node --experimental-strip-types` (Node ≥ 22), sur un cas
-  dont la réponse est connue.
+- Fonction pure de `src/utils/`, `src/parsers/` ou route du serveur : un test
+  vitest à côté du code, sur un cas dont la réponse est connue, avec les lignes
+  fictives de `src/test/factory.ts`. **Un bug corrigé a son test.**
 - Interface : `npm run dev`, puis le navigateur. `localhost:5173` et
   `127.0.0.1:5173` sont **deux origines, donc deux portefeuilles** distincts.
   L'auteur garde ses vraies données sur l'une : demander laquelle sert aux
@@ -278,8 +309,8 @@ demande à l'auteur, pas au demandeur.
 3. **Ne jamais inventer une règle métier.** Si le comportement attendu est
    ambigu (traitement des frais, des ventes, des dividendes), demander plutôt
    que supposer.
-4. **Vérifier après modification** : `npx tsc -b --noEmit` et `npm run lint` au
-   minimum. Pour un calcul financier, valider sur un cas dont la réponse est
+4. **Vérifier après modification** : `npx tsc -b --noEmit`, `npm run lint` et
+   `npm test` au minimum. Pour un calcul financier, valider sur un cas dont la réponse est
    connue, et vérifier les `diagnostics` de `computePerformance`.
 5. **Mettre à jour la documentation** quand une décision structurante change :
    `docs/DECISIONS.md` pour le pourquoi, `docs/PROJECT_STATUS.md` pour l'état,

@@ -1,6 +1,7 @@
 # Project Status
 
-Photographie du dépôt au 24 septembre 2026, après un audit complet du code.
+Photographie du dépôt au 23 décembre 2026, après un second audit et ses
+corrections.
 Établi en lisant le code, pas l'historique de conversation.
 
 ## Current state
@@ -9,17 +10,17 @@ Application fonctionnelle en local, utilisée au quotidien par son auteur.
 `npx tsc -b --noEmit` passe sans erreur, `npm run build` réussit, `npm run lint`
 renvoie **0 avertissement, 0 erreur** (une seule exception motivée en
 commentaire, dans `usePortfolio.ts`). `npm audit --omit=dev` : 0 vulnérabilité.
-Dernière version publiée : tag `v1.3.1`.
+Dernière version publiée : tag `v1.3.2` ; `package.json` prépare la `1.4.0`.
 
-Six comptes sont gérés (PEA, DEGIRO, Ledger, or, Livret A, cash), quatre formats
-de fichiers sont reconnus, deux modes de saisie manuelle existent.
+Huit comptes sont gérés (PEA, DEGIRO, Trade Republic, compte-titres Boursorama,
+Ledger, or, Livret A, cash), cinq formats de fichiers sont reconnus.
 
-Limite structurante : **aucun test automatisé**, et aucune dépendance de test
-installée. Les vérifications se font à la main dans le navigateur.
+Les calculs, les parseurs, la synchronisation, les sauvegardes et le serveur ont
+leurs tests (`npm test`, vitest), exécutés par la CI avant toute publication.
+L'interface se vérifie à la main dans le navigateur.
 
-Deuxième limite : les données vivent dans le `localStorage` d'**un** navigateur.
-Pas de synchronisation automatique ; le transfert se fait par un fichier de
-sauvegarde (onglet Données).
+Limite : les données vivent dans le `localStorage` d'**un** navigateur. Elles se
+transfèrent par la synchronisation Google Drive ou un fichier de sauvegarde.
 
 ## Completed
 
@@ -101,30 +102,7 @@ le camembert.
 
 ## Known issues
 
-### 1. Traitement des frais incohérent entre sources
-
-- **Description** : `amountEUR` inclut les frais pour le PEA et Ledger, mais les
-  exclut pour DEGIRO (colonne « Montant EUR », brut converti).
-- **Impact** : le prix de revient DEGIRO est sous-estimé d'environ 0,5 %, donc
-  sa performance est légèrement flattée par rapport au PEA. Les comparaisons
-  entre comptes ne sont pas strictement homogènes.
-- **Cause** : chaque parseur a été écrit séparément en suivant la colonne la plus
-  naturelle de son format.
-- **Solution tentée** : aucune.
-- **Piste** : décider d'une convention unique (frais inclus, probablement) et
-  aligner `degiroCsv.ts` sur la colonne « Montant négocié EUR » (index 15).
-  Attention : changer cela modifie tous les chiffres historiques affichés.
-
-### 2. `growthPerYear` suppose un patrimoine parti de zéro
-
-- **Description** : `wealthStats` calcule `growthPerYear = currentValue / years`
-  (`src/utils/projection.ts`).
-- **Impact** : correct pour l'historique actuel, qui démarre à la création des
-  comptes. Deviendrait faux si un import commençait sur un solde préexistant.
-- **Piste** : mesurer la valeur au premier point de la série plutôt que de
-  supposer zéro.
-
-### 3. `public/Transactions.csv` part dans un build local
+### 1. `public/Transactions.csv` part dans un build local
 
 - **Description** : le fichier n'est plus versionné, mais s'il existe dans
   `public/` au moment d'un `vite build`, il est copié tel quel dans `dist/`.
@@ -136,25 +114,26 @@ le camembert.
 - **Piste** : sortir l'amorçage de `public/`, ou supprimer le fichier avant de
   construire pour un déploiement.
 
-### 4. Fragilités de dépendances
+### 2. Fragilités de dépendances
 
 - **Recharts 2.15 + React 19** : les formes ne se rendent pas si les animations
   sont actives, d'où `isAnimationActive={false}` partout. Une montée de version
   doit être revérifiée graphe par graphe.
 - **Yahoo Finance** : API non officielle. Des erreurs `fetch failed` passagères
   ont été observées sous rafale de requêtes ; le serveur les retente désormais
-  une fois (`retryOnce`), et un échec persistant répond 502.
+  deux fois (`withRetry`), et un échec persistant répond 502.
 - **Recharts et conteneur de largeur nulle** : un graphe monté dans un conteneur
   à 0 px reste vide jusqu'au rechargement. Observé uniquement dans un panneau de
   test replié.
 
-### 5. Choix de cotation et d'attribution de compte
+### 3. Lectures à confirmer, cotation de Londres
 
-Détaillés dans `docs/TODO.md` (section Medium) : ETF irlandais résolu en
-dollars à Londres, compte-titres Boursorama rangé dans DEGIRO, relevé
-Boursorama non-Livret A compté comme Livret A, export DEGIRO anglais refusé.
+Export DEGIRO anglais, quantités à quatre chiffres de Boursorama et splits inscrits
+par le courtier : testés sur des fichiers inventés seulement. Un ETF irlandais peut
+encore être coté en dollars à Londres (`docs/TODO.md`) ; son symbole se corrige
+maintenant à la main.
 
-### 6. Actions GitHub en Node 20
+### 4. Actions GitHub en Node 20
 
 `actions/checkout`, `setup-node`, `upload-artifact` et `download-artifact` sont
 en `@v4`, qui tournent sur Node 20, déprécié par GitHub. Sans effet tant que
@@ -163,6 +142,25 @@ GitHub les accepte ; à monter de version à la prochaine alerte de la CI.
 ## Recently changed
 
 Du plus récent au plus ancien.
+
+- **Second audit (décembre 2026)** : 38 points relevés, corrigés sauf ceux qui
+  demandent une décision, un exemple réel ou un compte de l'auteur.
+  - totaux : titre sans cours exclu au lieu de compté à zéro, prix de Londres en
+    livres et non en pence, splits, achats et ventes de la même minute, frais
+    inclus partout, rendement annuel pondéré par les dates ;
+  - courbes : TWR juste malgré un gros versement, indices en euros, intérêts d'un
+    solde saisi, pas de projection avant un an ;
+  - Livret A : relevé et saisies ne s'additionnent plus, le solde saisi avance avec
+    les versements ; relevé d'un autre compte refusé ;
+  - imports : relevé de compte DEGIRO refusé, export anglais accepté, compte-titres
+    Boursorama à part, transferts Ledger internes, cryptos renommées par Yahoo ;
+  - données : plus d'écrasement entre onglets ni pendant un import ;
+  - vie privée : l'extrait d'une demande de banque ne laisse plus passer ni titre,
+    ni nom, ni première ligne sans en-tête ;
+  - serveur : cours demandés en une fois, relais limité par adresse ;
+  - interface : bandeau des cours manquants, heure et actualisation, symboles
+    corrigeables, menu du téléphone entier, numéro de version ;
+  - 15 vulnérabilités de dépendances corrigées, tests et `strict` en place.
 
 - **Ventes** (DEGIRO, Trade Republic) : une vente est une transaction à
   quantité négative ; les positions la sortent au prix moyen pondéré, la
@@ -235,12 +233,7 @@ l'instant, au profit d'un fonctionnement propre sur son poste.
 
 Ordre logique, sans engagement :
 
-1. Trancher la convention de frais et aligner les parseurs (issue 1).
-2. Ajouter un harnais de test minimal sur les calculs financiers purs
-   (`performance.ts`, `calculations.ts`, `projection.ts`, `shared.ts`), qui sont
-   déjà écrits comme des fonctions pures.
-3. Synchronisation entre appareils, en trois étapes décidées avec l'auteur :
-   fichier de sauvegarde (**fait**), synchronisation Google Drive (**codée**,
-   à configurer), interface en ligne sur GitHub Pages pour le téléphone (voir
-   `docs/TODO.md`).
-4. Ventes du PEA Boursorama (avis PDF) : attendre un exemple réel.
+1. Publier la `1.4.0` (tag `v1.4.0`).
+2. Ventes des avis Boursorama : attendre un exemple réel.
+3. Envois Ledger et dividendes : règles à décider avec l'auteur.
+4. Publier l'application Google, pour ouvrir la synchronisation à tous.

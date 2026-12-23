@@ -31,6 +31,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx tsc -b
+      # A wrong figure must never go online: the calculations are checked first.
+      - run: npm run lint
+      - run: npm test
       - name: Construire pour https://edouardlexx.github.io/portfolio-tracker/
         run: npx vite build --base=/portfolio-tracker/
         env:

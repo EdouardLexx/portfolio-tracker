@@ -24,11 +24,20 @@ du navigateur, donc elles sont propres à une machine et à un navigateur.
 Les routes vivent dans `server/api.js`, qui exporte l'application Express sans
 l'écouter. Deux points d'entrée la démarrent : `server.js` (développement, port
 3001) et `server/standalone.js` (exécutable, port 4719). Express 5, cache
-mémoire par clé avec TTL (`cached(key, ttl, fn)`), borné à 5 000 entrées. Le
+mémoire par clé avec TTL (`cached(key, ttl, fn)`), borné à 5 000 entrées. Tout se
+construit dans `createApi(client)`, pour que les tests remplacent Yahoo. Le
 cache garde la **promesse** : des requêtes identiques simultanées partagent un
 seul appel Yahoo, et un échec est aussitôt retiré du cache. Une coupure réseau
-passagère (`fetch failed`, `ECONNRESET`…) est retentée une fois après 500 ms
-(`retryOnce`) ; un refus de Yahoo ne l'est pas.
+passagère (`fetch failed`, `ECONNRESET`…) ou un refus pour trop de demandes est
+retenté deux fois (`withRetry`) ; un autre refus de Yahoo ne l'est pas.
+
+Le serveur gomme quatre bizarreries de Yahoo, pour que personne en aval n'ait à
+les connaître : les prix en **pence** ou en centimes deviennent des livres, rands
+ou shekels (`server/units.js`) ; chaque jour est daté **au calendrier de sa place**
+(minuit à Londres est encore la veille en UTC tout l'été) ; les **divisions
+d'actions** sont portées par la première séance concernée (`split`) ; les cours sont
+demandés **en une fois** (`getQuotes`), un appel par titre faisant refuser toute la
+liste.
 
 Le serveur n'écoute que sur `127.0.0.1` et n'autorise aucune origine croisée :
 le navigateur passe par le proxy `/api` de Vite. Chaque paramètre est validé
@@ -40,7 +49,8 @@ requête (400 au-delà). Une panne en amont (Yahoo, Caisse des Dépôts) répond
 | Endpoint | Rôle | TTL | Utilisé ? |
 |---|---|---|---|
 | `GET /api/resolve` | ISIN (+ nom) → symbole Yahoo | 24 h | oui |
-| `GET /api/quotes` | cours instantanés | 60 s | oui |
+| `GET /api/crypto` | sigle d'une crypto → symbole Yahoo, nom vérifié (`server/crypto.js`) | 60 s | oui |
+| `GET /api/quotes` | cours instantanés ; 502 si Yahoo ne répond pas, symbole inconnu simplement absent | 60 s | oui |
 | `GET /api/history` | historique quotidien (`chart`) | 15 min | oui |
 | `GET /api/fx` | taux, unités par 1 EUR | 60 s | oui |
 | `GET /api/livret-a` | taux du Livret A (Caisse des Dépôts) | 24 h | oui |
@@ -51,7 +61,9 @@ requête (400 au-delà). Une panne en amont (Yahoo, Caisse des Dépôts) répond
 1. table d'exceptions `ISIN_OVERRIDES` (classes d'actions non indexées, ex.
    `US02079K3059 → GOOGL`) ;
 2. recherche Yahoo par ISIN ;
-3. repli sur le nom de produit nettoyé (`cleanProductName`).
+3. repli sur le nom de produit nettoyé (`cleanProductName`), envoyé seulement
+   quand l'ISIN n'a rien donné ; le résultat porte `byName` et l'interface le
+   signale « à vérifier ».
 Les candidats sont classés par `score()` : actions/ETF favorisés, fonds pénalisés,
 `.PA` privilégié pour les ISIN français.
 
@@ -65,7 +77,7 @@ champ `tla_tldds_percent`, enregistrement le plus récent.
 | Champ | Sens |
 |---|---|
 | `id` | identité de la ligne (`makeTransactionId`) — **volontairement partagée par des fills jumeaux** |
-| `account` | `pea` \| `degiro` \| `ledger` \| `gold` \| `savings` \| `cash` |
+| `account` | `pea` \| `degiro` \| `traderepublic` \| `boursorama` \| `ledger` \| `gold` \| `savings` \| `cash` |
 | `date` / `time` | `YYYY-MM-DD` / `HH:MM:SS` |
 | `isin` | vide pour crypto, or, épargne |
 | `symbol?` | symbole de marché quand la source le connaît (crypto, or, épargne) |
@@ -73,7 +85,7 @@ champ `tla_tldds_percent`, enregistrement le plus récent.
 | `price` | prix unitaire, en `currency` |
 | `currency` | devise de l'instrument |
 | `grossLocal` | brut en devise de l'instrument |
-| `amountEUR` | **prix de revient en euros historiques** |
+| `amountEUR` | montant en euros historiques ; le coût se lit par `costOf(tx)`, frais compris |
 | `brokerFeesEUR` / `fxFeesEUR` / `feesEUR` | frais |
 | `interestEUR?` | intérêts bancaires — **hors prix de revient** |
 | `orderRef`, `source` | référence d'ordre, fichier d'origine |
@@ -95,8 +107,8 @@ Constantes : `ACCOUNTS` (libellés et couleurs), `SAVINGS_KINDS`, `COIN_SPECS`
 
 | Fichier | Source | Détection |
 |---|---|---|
-| `degiroCsv.ts` | CSV « Transactions » DEGIRO | en-tête contient `DATE` et `PRODUIT` |
-| `boursoramaPdf.ts` | avis d'opéré PDF | texte « OPERATION DE BOURSE » |
+| `degiroCsv.ts` | CSV « Transactions » DEGIRO, français ou anglais | en-tête avec date, produit et **quantité** (le relevé de compte n'en a pas) |
+| `boursoramaPdf.ts`, `boursoramaNotice.ts` | avis d'opéré PDF : extraction du texte, puis lecture (pure) | texte « OPERATION DE BOURSE » |
 | `boursoramaAccountCsv.ts` | relevé de compte CSV | en-têtes `Date Opération` + `Libellé Compte` |
 | `ledgerCsv.ts` | export Ledger Live | en-têtes `Operation Date` + `Currency Ticker` |
 | `tradeRepublicCsv.ts` | « Transaction export » Trade Republic | en-têtes `account_type`, `asset_class`, `transaction_id`, `original_currency` |
@@ -147,22 +159,22 @@ Une vente est une `Transaction` à **quantité négative**. `amountEUR` vaut
 - Livret A et cash gardent leur quantité 1 par mouvement : un retrait n'est
   pas une vente.
 
-### Frais : traitement réellement différent selon la source
+### Frais : inclus partout, stockés différemment
 
-C'est le point le plus important à connaître avant de toucher aux chiffres.
+Le coût d'une ligne se lit **toujours** par `costOf(tx)` (`src/utils/cost.ts`),
+frais compris. Ce que contient `amountEUR` dépend de la source :
 
-| Source | `amountEUR` | Frais dans le prix de revient |
+| Source | `amountEUR` | Contient les frais |
 |---|---|---|
-| DEGIRO | colonne 11 « Montant EUR » (brut converti) | **non** |
+| DEGIRO | colonne 11 « Montant EUR » (brut converti) | **non** à l'achat : `costOf` les ajoute |
 | PEA (PDF) | montant net débité | **oui** |
 | Trade Republic | montant + frais + taxe | **oui** |
 | Ledger | `costEUR + feesEUR` | **oui** (rangés dans `fxFeesEUR`) |
 | Or | `prix unitaire × quantité` | sans objet (frais = 0) |
 | Livret A / cash | montant du mouvement | sans objet (frais = 0) |
 
-Conséquence : la performance d'un compte DEGIRO est très légèrement flattée par
-rapport au PEA, puisque ses frais ne pèsent pas sur le coût. L'écart est faible
-(0,5 % des montants) mais réel, et **non intentionnel** — voir TODO.
+Le montant DEGIRO reste stocké brut parce qu'il fait partie de l'identifiant de la
+ligne : le changer casserait la déduplication (voir `docs/DECISIONS.md`).
 
 ### Particularités par source
 
@@ -170,7 +182,7 @@ rapport au PEA, puisque ses frais ne pèsent pas sur le coût. L'écart est faib
   ventes passent tels quels (voir Ventes). Les actions gratuites et leurs
   annulations, inscrites dans le désordre (parfois après la vente qui a soldé
   la ligne), se résument en un seul achat gratuit de leur net, daté de la
-  première attribution. Le frais de souscription d'une introduction en bourse
+  première attribution ; au-delà de 45 jours d'écart, ce sont deux opérations. Le frais de souscription d'une introduction en bourse
   (`IPO_SUBSCRIPTION`) va à l'achat qui suit. Le résultat porte `supersedes`
   (les `transaction_id` du fichier) : à l'import, les lignes Trade Republic de
   même référence que le fichier ne rend plus telles quelles sont remplacées
@@ -184,7 +196,8 @@ rapport au PEA, puisque ses frais ne pèsent pas sur le coût. L'écart est faib
   les valeurs ; `readTotals` lit donc la séquence de valeurs et déduit
   `frais = net − brut`. L'heure d'exécution est optionnelle dans la regex, car
   pdf.js et pdftotext n'ordonnent pas le texte pareil.
-- **Boursorama compte** : les lignes `*INTER.BRUTS` deviennent des transactions
+- **Boursorama compte** : seules les lignes du Livret A sont prises (colonne
+  « Libellé compte ») ; un relevé d'un autre compte est refusé. Les lignes `*INTER.BRUTS` deviennent des transactions
   à `quantity: 0`, `amountEUR: 0` et `interestEUR` renseigné. La colonne
   « Solde » du fichier est **incohérente** quand plusieurs opérations partagent
   une date ; les opérations font foi et l'écart est signalé à l'import.
@@ -197,54 +210,60 @@ rapport au PEA, puisque ses frais ne pèsent pas sur le coût. L'écart est faib
 
 ## Calculs — `src/utils/`
 
+### Ordre des calculs
+
+`allTransactions` (telles que stockées) → `applySplits` (actions d'aujourd'hui) →
+`buildPositions`, `computePerformance`, `buildWealthSeries`. Rien ne calcule sur
+les lignes stockées.
+
 ### `calculations.ts`
 
-- `toEur(montant, devise, rates)` — `rates` = unités par 1 EUR.
+- `toEur(montant, devise, rates)` — `rates` = unités par 1 EUR ; `null` si le taux
+  est inconnu.
 - `positionKey(tx)` — `tx.symbol || tx.isin || tx.productName` : la seule
   définition de la ligne à laquelle appartient une transaction.
-- `buildPositions(txs, symbols, quotes, rates)` — regroupe par `positionKey`,
-  garde le nom de produit le plus récent, somme quantités, coûts et frais,
-  puis valorise : `currentValueEUR = quantity × toEur(prix, devise, rates)`.
-  `avgCostEUR = costEUR / quantity`. `cagrPercent` seulement au-delà d'un an.
-  `priced` indique si une cotation a été trouvée.
-- `buildSummary(positions, txs)` — totaux, frais, `orderCount` (références
-  d'ordre distinctes), CAGR global.
-- `summarisePerAccount(txs, positions)` — coût par compte, et valeur répartie
-  au prorata quand une position couvre plusieurs comptes.
+- `buildPositions(txs, symbols, quotes, rates)` — rejoue chaque ligne dans l'ordre
+  (`chronological`, `src/utils/order.ts` : à heure égale, du bas du fichier vers le
+  haut, une vente attendant l'achat inscrit à côté d'elle), puis valorise.
+  `priced` vaut `false` sans cours ou sans taux de change : ni valeur, ni gain.
+  `annualPercent` est le taux de rentabilité interne de la ligne, au-delà d'un an.
+- `buildSummary(positions, txs)` — totaux sans les titres non cotés
+  (`unpricedCostEUR`), frais, gain rapporté au total des achats. Existe encore quand
+  tout est vendu.
+- `summarisePerAccount(txs, positions)` — par compte : valeur, apport net
+  (`costEUR`), total des achats (`boughtEUR`, base des pourcentages).
 
-### `performance.ts` — TWR
+### `valuation.ts` et `performance.ts` — TWR
 
-`computePerformance(input)` renvoie `{ series, diagnostics }`.
+`createValuer` donne le prix d'un titre en euros à une date : dernier cours connu,
+taux de change du jour, `null` si la devise est inconnue. Le TWR et la courbe de
+patrimoine s'en servent tous les deux.
 
-Boucle sur les dates. Pour chaque jour :
-1. les achats du jour entrent dans `holdings` et leur coût dans
-   `pendingCashFlow` ;
-2. le portefeuille est valorisé (prix du jour, sinon dernier connu ; conversion
-   au taux du jour) ;
+`computePerformance(input)` renvoie `{ series, diagnostics }`. Pour chaque jour :
+1. les mouvements du jour, nets par titre, entrent dans `holdings` ; achats et
+   ventes s'ajoutent à `paidIn` et `takenOut` ;
+2. le portefeuille est valorisé ;
 3. si un titre n'a aucun prix, le jour est **ignoré mais les flux sont
    conservés** pour le jour suivant ;
-4. `rendement = (valeur − pendingCashFlow) / valeurVeille`, chaîné
-   multiplicativement.
+4. `rendement = (valeur + ventes) / (valeurVeille + achats)`, chaîné
+   multiplicativement : un achat travaille dès le début de sa journée.
 
-Les indices (`^GSPC`, `^NDX`) sont lus par `carryForward` : un marché américain
-fermé ne supprime pas une journée européenne.
+Les indices (`^GSPC`, `^NDX`) sont convertis en euros puis lus par
+`carryForward` : un marché américain fermé ne supprime pas une journée européenne.
 
 `diagnostics` expose `skippedDays`, `unappliedCashFlow`, `outliers` (variation
 quotidienne > 12 points) et `pointCount`. Un portefeuille sain affiche des zéros.
 
 **Garde connue** : un rendement quotidien `<= 0` est ignoré plutôt que chaîné.
-Cela protège des valeurs nulles mais écarterait aussi une journée réellement
-catastrophique ; non rencontré en pratique.
 
 ### `projection.ts`
 
 - `annualisedReturn(flows, currentValue)` — TRI résolu par **bissection**
-  (200 itérations, bornes −0,9 à 3) sur la valeur future des flux datés.
+  (200 itérations, bornes −0,99 à 10) sur la valeur future des flux datés.
   Renvoie `null` si la racine n'est pas encadrée.
-- `wealthStats(transactions, currentValue)` — apports totaux et annuels, gain,
-  TRI, et `growthPerYear = currentValue / years`. **Cette dernière formule
-  suppose un patrimoine parti de zéro** ; elle serait fausse si l'historique
-  importé démarrait sur un solde existant.
+- `wealthStats(transactions, currentValue)` — apports, gain et, au-delà d'un an
+  seulement, le rythme annuel (`pace`). Un solde de départ n'est pas compté comme
+  de l'épargne de l'année.
 - `project(...)` — capitalisation sur 10 ans avec apport annuel constant, plus
   une bande à ±2 points de rendement.
 
@@ -286,6 +305,10 @@ Lecture/écriture `localStorage`, chaque accès protégé par `try/catch`.
 | `portfolio.symbols.v1` | cache ISIN → symbole |
 | `portfolio.savings.v1` | solde Livret A saisi à la main |
 | `portfolio.loans.v1` | emprunts |
+| `portfolio.market.v1` | derniers cours, taux et divisions connus (cache, hors sauvegarde) |
+
+Les lignes des versions passées sont mises au modèle actuel à chaque lecture
+(`src/utils/upgrade.ts`) : navigateur, fichier de sauvegarde, copie Drive.
 
 `clearLegacyData()` supprime les clés `v1` obsolètes au démarrage.
 
@@ -364,8 +387,11 @@ système (réponse de `/api/health` et de la page), puis publie la release avec
 
 ## Gestion de l'état — `src/hooks/usePortfolio.ts`
 
-Hook unique (~690 lignes) qui centralise état, réseau et persistance.
-Il prend un `scope` (`'all'` ou un compte) et expose notamment :
+Assemble trois hooks : `usePortfolioStore` (données et stockage ; chaque `commit…`
+repart de ce qui est stocké, et l'événement `storage` suit les autres onglets),
+`useMarketData` (cours : cache au démarrage, chargement complet quand quelque chose
+de nouveau est à coter, cours du jour toutes les 5 minutes à l'écran) et
+`useDriveSync`. Il prend un `scope` (`'all'` ou un compte) et expose notamment :
 
 - `allTransactions` — tout ; `transactions` — filtré par scope **et privé
   d'épargne** (le Livret A n'est pas un investissement) ;
@@ -374,8 +400,8 @@ Il prend un `scope` (`'all'` ou un compte) et expose notamment :
   `symbols`, `imports`, `accountsPresent`, `unresolvedIsins` ;
 - actions : `importFiles`, `addGoldEntry`, `addSavingsDeposit`,
   `addCashMovement`, `setSavingsBalance`, `removeTransaction`,
-  `removeTransactionsAt`, `exportBackup`, `restoreBackup`, `resetData`,
-  `reload`.
+  `removeTransactionsAt`, `setLineSymbol`, `exportBackup`, `restoreBackup`,
+  `resetData` ; `prices` (heure, erreur, titres sans cours, `refresh`).
 
 **Amorçage** : l'état initial est lu une seule fois depuis le `localStorage`
 (`readStoredPortfolio`, initialiseurs paresseux de `useState`) ; l'effet de
@@ -385,8 +411,8 @@ réinitialisation), si un fichier `public/Transactions.csv` existe localement,
 il est lu et importé (`readBundledCsv`) ; il est ignoré par git, et son absence
 laisse simplement l'application vide. Ensuite le `localStorage` fait foi.
 
-**Données de marché** : chaque changement des transactions relance
-`loadMarketData`. Un compteur (`loadId`) écarte le résultat d'un chargement
+**Données de marché** (`src/utils/marketData.ts`) : `loadMarketData` ne repart que
+si la liste à coter change (`watchlist`). Un compteur (`loadId`) écarte le résultat d'un chargement
 dépassé par un plus récent, pour qu'une réponse lente n'écrase pas des données
 à jour.
 
@@ -395,7 +421,8 @@ Leurs `StockQuote` sont fabriquées dans le hook (`goldQuotes`, `savingsQuote`,
 `cashQuote`) et injectées dans le tableau passé à `buildPositions`, si bien que
 le reste du code les traite comme n'importe quelle ligne. Le solde du Livret A
 vient de `savingsBalance` (`savingsManual.ts`), partagé avec la page Épargne :
-intérêts d'un relevé importé, sinon solde saisi, sinon somme versée.
+intérêts d'un relevé importé, sinon solde saisi plus ce qui a bougé depuis, sinon
+somme versée.
 
 `useTheme.ts` gère le thème (classe `dark` sur `<html>`, posée avant l'affichage
 par `useLayoutEffect`, mémorisée) et expose `useIsDark()` (abonné à la classe
@@ -444,7 +471,7 @@ réutilisé par Patrimoine et Investissements via une prop `title`),
 ## Flux d'une transaction, de l'import à l'affichage
 
 1. **Dépôt** d'un fichier sur la page Données (`DataPage`), ou saisie manuelle.
-2. **Aiguillage** dans `importFiles` (`usePortfolio.ts`) : PDF → Boursorama
+2. **Aiguillage** dans `parseFile` (`src/utils/importFiles.ts`) : PDF → Boursorama
    (pdf.js est chargé à ce moment-là, par `import()`, pas au démarrage) ;
    sinon détection au contenu Ledger → relevé Boursorama → DEGIRO.
 3. **Parsing** : le parseur renvoie `ParseResult { transactions, warnings }`,

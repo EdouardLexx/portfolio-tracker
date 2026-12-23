@@ -77,8 +77,7 @@ ligne réelle.
 
 ### Consequence
 Le repli sur `productName` ne sert qu'aux lignes sans ISIN ni symbole.
-`summarisePerAccount` utilise encore une clé différente — voir
-`docs/PROJECT_STATUS.md`, issue 2.
+`positionKey` en est l'unique définition.
 
 ## TWR pour la performance, distinct de la plus-value
 
@@ -143,7 +142,8 @@ autrement qu'à l'œil. L'extraction a permis de le confronter à des cas dont l
 réponse est connue, et c'est ainsi que le bug de report a été prouvé.
 
 ### Consequence
-Ces modules sont prêts à être testés ; **aucun test n'existe encore**.
+Ces modules sont testés (`npm test`), et les tests tournent avant toute
+publication.
 
 ## Intérêts séparés du prix de revient
 
@@ -207,8 +207,8 @@ serveur d'état, des sauvegardes et une authentification pour un seul usager.
 
 ### Consequence
 Les données ne suivent ni d'un navigateur à l'autre, ni d'un appareil à l'autre,
-et disparaissent si l'on efface les données du site. Aucun export n'existe pour
-compenser. C'est la contrainte la plus lourde du projet aujourd'hui.
+et disparaissent si l'on efface les données du site. La sauvegarde par fichier et
+la synchronisation Google Drive compensent (voir plus bas).
 
 ## Animations Recharts désactivées
 
@@ -226,21 +226,6 @@ avec animations coupées.
 ### Consequence
 Ne pas réactiver sans vérifier chaque graphe après une montée de version.
 
-## Seules les entrées sont traitées
-
-### Decision
-Ventes, retraits et opérations non confirmées sont détectés, signalés à l'import,
-puis ignorés (`degiroCsv.ts`, `boursoramaPdf.ts`, `ledgerCsv.ts`).
-
-### Reason
-Traiter une vente impose de suivre les lots (FIFO ou prix moyen pondéré) et de
-distinguer plus-value réalisée et latente. Les ventes n'étaient pas
-nécessaires au périmètre initial.
-
-### Consequence
-Les chiffres deviendront faux dès la première vente. C'est la limite
-fonctionnelle la plus importante à connaître.
-
 ## Taux du Livret A indicatif, non utilisé dans les calculs
 
 ### Decision
@@ -255,19 +240,27 @@ relevé est plus juste que n'importe quelle projection.
 Si aucun relevé n'est importé, les intérêts ne sont connus que par la saisie
 manuelle du solde.
 
-## Répartition des frais dans le prix de revient — **à confirmer**
+## Frais inclus dans le prix de revient, pour toutes les sources
 
 ### Decision
-Aucune convention n'a été arrêtée. Le code inclut les frais pour le PEA et
-Ledger, les exclut pour DEGIRO.
+Le coût d'un achat comprend toujours ses frais. Tous les calculs passent par
+`costOf(tx)` (`src/utils/cost.ts`), qui ajoute ses frais à un achat DEGIRO, seule
+source dont le montant est stocké brut. Appliqué en décembre 2026, quand
+l'auteur a demandé de corriger tous les points de l'audit.
 
 ### Reason
-Chaque parseur a suivi la colonne la plus naturelle de son format ; la
-divergence semble non intentionnelle plutôt que décidée.
+Les comptes n'étaient pas comparables : DEGIRO paraissait un peu meilleur que
+les autres. Depuis la gestion des ventes, DEGIRO déduisait en plus les frais à
+la vente sans les compter à l'achat.
+
+### Alternatives
+Corriger `amountEUR` dans le parseur : écarté. Ce montant fait partie de
+l'identifiant de la ligne ; le changer ferait passer pour nouvelles toutes les
+lignes déjà importées, donc les compterait deux fois au prochain import.
 
 ### Consequence
-Comparaisons entre comptes légèrement biaisées. À trancher avant tout travail
-sur la performance par compte — voir `docs/TODO.md`.
+Le prix de revient et le gain DEGIRO passés changent d'environ 0,5 %. Revenir en
+arrière tient en une ligne de `costOf`. Ne jamais sommer `amountEUR` directement.
 
 ## Serveur limité à la boucle locale, sans CORS
 
@@ -473,12 +466,12 @@ Toute nouvelle ressource doit être servie par l'application elle-même. Seule
 exception, décidée avec l'auteur : la synchronisation Google Drive, et
 seulement une fois activée (voir plus bas).
 
-## Une seule nouvelle tentative sur coupure réseau
+## Nouvelles tentatives sur coupure réseau ou refus passager
 
 ### Decision
-Le cache du serveur retente une fois, après 500 ms, un appel qui échoue sur une
-erreur de connexion (`fetch failed`, `ECONNRESET`, `ETIMEDOUT`…). Un refus de
-Yahoo (symbole inconnu, quota) n'est pas retenté. Le cache garde la promesse,
+Le serveur retente deux fois, après 0,5 puis 1,5 seconde, un appel qui échoue sur
+une erreur de connexion (`fetch failed`, `ECONNRESET`, `ETIMEDOUT`…) ou que Yahoo
+refuse pour trop de demandes à la fois. Un autre refus n'est pas retenté. Le cache garde la promesse,
 si bien que des requêtes simultanées partagent l'appel et sa nouvelle tentative.
 
 ### Reason
@@ -491,7 +484,7 @@ Réessayer côté navigateur : chaque requête aurait retenté séparément,
 multipliant les appels vers Yahoo au pire moment.
 
 ### Consequence
-Une panne durable coûte 500 ms de plus avant l'erreur, qui répond 502.
+Une panne durable coûte deux secondes de plus avant l'erreur, qui répond 502.
 
 ## Sauvegarde par fichier, fusion qui n'efface rien
 
@@ -534,7 +527,7 @@ Le navigateur parle directement à Google, par
 le flux OAuth « application côté navigateur » : une fenêtre de connexion
 Google, dont la réponse revient sur `public/oauth.html` et passe à l'appli par
 un `BroadcastChannel`. Aucun script Google n'est chargé. Le jeton, valable une
-heure, reste en mémoire. Chaque synchro fusionne à trois voies
+heure, reste dans l'onglet. Chaque synchro fusionne à trois voies
 (`src/utils/sync.ts`) avec l'état de la dernière synchro (`syncBase`). Pas de
 chiffrement du fichier : choix de l'auteur.
 
@@ -606,7 +599,9 @@ réécriture, avec un compte GitHub.
   les collisions), et sa copie Drive s'il synchronise.
 - Le relais est public : un programme hors navigateur peut l'appeler en
   imitant l'origine. Il ne renvoie que des cours publics ; le risque est un
-  quota Yahoo épuisé, pas une fuite.
+  quota Yahoo épuisé, pas une fuite. Une limite par adresse (600 requêtes en
+  5 minutes, comptées par instance) et le cache de Vercel sur les réponses
+  communes à tous le réduisent.
 - Chemins relatifs à `import.meta.env.BASE_URL` (fichiers de `public/`), jamais
   absolus.
 - L'adresse Pages doit figurer dans le client Google (origine et `oauth.html`),
@@ -721,3 +716,121 @@ courbe de patrimoine et rendement annualisé traitaient déjà des flux négatif
 - Un export Trade Republic importé avec l'ancienne version est remplacé par le
   nouvel import (`supersedes`).
 - Les avis PDF de vente du PEA restent ignorés jusqu'à un exemple réel.
+
+## Une panne n'est jamais une valeur
+
+### Decision
+Un prix, un taux ou une devise inconnus valent « inconnu », jamais 0 ni 1.
+- Le serveur répond 502 si Yahoo ne répond pas, au lieu d'une liste vide.
+- Un titre sans cours sort des totaux **avec son coût**, et un bandeau le nomme
+  sur chaque page (`PriceNotice`).
+- Les derniers cours connus sont gardés dans le navigateur
+  (`portfolio.market.v1`) et affichés avec leur heure ; un cours de moins de
+  30 jours remplace un cours manquant, en le disant.
+
+### Reason
+Un titre sans cours valait 0 € mais gardait son coût : un portefeuille en gain
+s'affichait en lourde perte, sans aucun message sur la page Patrimoine, et ce à
+chaque ouverture le temps de charger. En ligne, demander un cours par titre
+faisait refuser toute la liste par Yahoo dès une dizaine de lignes : le serveur
+la demande maintenant en une fois.
+
+### Alternatives
+Garder le titre à son prix d'achat : rassurant, mais faux sans le dire. Masquer
+tous les totaux dès qu'un cours manque : un seul titre exotique rendrait
+l'application inutilisable.
+
+### Consequence
+Le total peut être inférieur à la réalité, et l'interface l'annonce. Le symbole
+d'un titre se corrige sur la page Données (« Cours de tes titres ») ; ce choix
+l'emporte sur toute recherche et se synchronise.
+
+## Achats en début de journée, ventes en fin de journée (TWR)
+
+### Decision
+Rendement d'un jour = (valeur du soir + ventes) / (valeur de la veille + achats).
+
+### Reason
+Rapporter un versement à la seule valeur de la veille faisait peser ses frais, ou
+son mouvement du jour, sur un portefeuille parfois cent fois plus petit : 50 € de
+frais sur 10 000 € versés dans un portefeuille de 100 € donnaient −50 %.
+
+### Alternatives
+Dietz modifié : demande l'heure de chaque mouvement pour un gain négligeable.
+
+### Consequence
+Les TWR affichés changent pour un portefeuille qui a reçu de gros versements à
+ses débuts. Un portefeuille à prix constant ne perd plus que ses frais.
+
+## Indices comparés en euros
+
+### Decision
+S&P 500 et Nasdaq 100 sont convertis en euros au taux de chaque jour avant d'être
+comparés au portefeuille. Sans historique du dollar, ils ne sont pas tracés.
+
+### Reason
+Le portefeuille est mesuré en euros. Laissés en dollars, les indices ajoutaient ou
+retiraient à la comparaison tout le mouvement du dollar.
+
+### Alternatives
+Indices dividendes réinvestis : plus sévères et plus justes face à des ETF
+capitalisants, mais à décider avec l'auteur.
+
+### Consequence
+Les courbes d'indices ne sont plus celles des sites américains.
+
+## Splits appliqués au calcul, pas aux lignes stockées
+
+### Decision
+`applySplits` (`src/utils/splits.ts`) ramène les quantités achetées avant une
+division aux actions d'aujourd'hui, à partir des divisions publiées par Yahoo. Les
+lignes par lesquelles le courtier enregistre l'opération (vente et rachat du même
+montant chez DEGIRO, actions gratuites chez Trade Republic) sont reconnues autour
+de la date, donnent le compte exact, puis sont retirées du calcul.
+
+### Reason
+Les cours passés de Yahoo sont déjà ajustés : dix actions achetées avant un
+« 10 pour 1 » valaient dix fois moins du jour au lendemain. Boursorama n'inscrit
+rien dans ses avis, DEGIRO et Trade Republic l'inscrivent chacun à leur façon.
+
+### Alternatives
+Modifier les lignes stockées : écarté, un nouvel import du même fichier les
+verrait comme inconnues.
+
+### Consequence
+La page Données montre les quantités d'origine, les positions celles
+d'aujourd'hui. Reconnu sur des cas fictifs : à vérifier au premier split réel
+importé.
+
+## Repartir du stockage à chaque modification
+
+### Decision
+Toute écriture relit ce qui est stocké, y applique le changement et enregistre
+(`usePortfolioStore`). Les autres onglets suivent par l'événement `storage`.
+
+### Reason
+Chaque onglet réécrivait tout le portefeuille à partir de sa propre copie : le
+dernier à enregistrer effaçait les saisies des autres. Une saisie faite pendant un
+import disparaissait de même.
+
+### Alternatives
+Une base IndexedDB : transactions réelles, mais une migration des données de tous
+les utilisateurs pour un besoin que `localStorage`, synchrone, couvre déjà.
+
+### Consequence
+Ne jamais enregistrer un état React directement : passer par un `commit…`.
+
+## Un relevé de Livret A remplace les saisies qu'il couvre
+
+### Decision
+À l'import, les mouvements et le solde de départ saisis à la main sur la période
+du relevé sont retirés. Si le solde de départ dépasse ce que le relevé explique,
+la différence est gardée comme solde de départ, la veille de la première opération.
+
+### Reason
+Les deux décrivent le même argent : gardés ensemble, 5 000 € en devenaient
+10 000. Les retirer sans compter la différence perdrait l'épargne antérieure à un
+relevé partiel.
+
+### Consequence
+Importer plus tard un relevé plus ancien réduit cette différence d'autant.

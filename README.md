@@ -89,7 +89,8 @@ Les étapes 2 et 3 ne sont nécessaires qu'au premier lancement.
 
 Tout reste sur votre ordinateur, dans votre navigateur : aucun compte, aucun
 envoi de vos relevés. Seuls les codes des titres (ISIN, symboles) partent vers
-Yahoo Finance pour obtenir les cours. Deux conséquences : **vider les données de
+Yahoo Finance pour obtenir les cours, avec le nom du titre quand son code y est
+inconnu. Deux conséquences : **vider les données de
 navigation efface le portefeuille**, et chaque navigateur (ou chaque adresse,
 comme `npm run dev` et l'exécutable) a le sien.
 
@@ -112,19 +113,19 @@ connexion dure environ une heure, puis un clic sur « Drive : se connecter »
 compile l'application) : [`docs/GOOGLE_DRIVE.md`](docs/GOOGLE_DRIVE.md).
 
 **Limite importante** : les ventes sont prises en compte pour DEGIRO et Trade
-Republic, pas encore pour les avis PDF du PEA Boursorama : une vente sur ce PEA
-fausse les chiffres. Cet outil ne
+Republic, pas encore pour les avis PDF de Boursorama : une vente sur un de ces
+comptes fausse les chiffres. Cet outil ne
 constitue pas un conseil en investissement.
 
 Sources reconnues :
 
 | Compte | Format | Fichier | À savoir |
 |---|---|---|---|
-| CTO DEGIRO | CSV | export « Transactions » | interface DEGIRO en français ; ventes prises en compte |
+| CTO DEGIRO | CSV | export « Transactions » | interface DEGIRO en français ou en anglais ; ventes prises en compte |
 | CTO Trade Republic | CSV | export des transactions (« Transaction export ») | ventes prises en compte ; dividendes et compte espèces ignorés |
-| PEA Boursorama | PDF | avis d'opéré (« OPERATION DE BOURSE »), un par exécution | ventes ignorées ; pas encore les avis d'un compte-titres Boursorama |
-| Crypto Ledger | CSV | export « operations » de Ledger Live | réceptions confirmées seulement ; envois ignorés |
-| Livret A | CSV | export « opérations » Boursorama du livret | relevé du Livret A uniquement |
+| PEA et CTO Boursorama | PDF | avis d'opéré (« OPERATION DE BOURSE »), un par exécution | compte reconnu dans le document ; titres cotés en euros ; ventes ignorées |
+| Crypto Ledger | CSV | export « operations » de Ledger Live | réceptions confirmées, sauf transferts entre ses propres comptes ; envois ignorés |
+| Livret A | CSV | export « opérations » Boursorama du livret | seules les opérations du Livret A sont prises ; elles remplacent les saisies de la même période |
 | Or physique | saisie manuelle | onglet **Or** : pièce, date, nombre, prix payé | Vreneli, Napoléon, Krugerrand |
 | Cash (billets) | saisie manuelle | onglet **Épargne** → Cash | |
 | Emprunts | saisie manuelle | onglet **Emprunts** | hors prêts immobiliers et remboursements anticipés |
@@ -179,6 +180,7 @@ Il faut Node.js 20.19+ ou 22.12+.
 ```bash
 npm install
 npm start         # construit l'app et l'ouvre sur http://127.0.0.1:4719
+npm test          # vérifie les calculs, les imports et le serveur
 npm run dev       # développement : http://localhost:5173, API sur 3001
 ```
 
@@ -260,8 +262,19 @@ Lyxor reprise par Amundi) garde son ISIN, donc reste la même ligne.
 **Résolution des symboles** — l'ISIN est traduit en symbole Yahoo automatiquement,
 en trois niveaux : table d'exceptions (classes d'actions, que Yahoo n'indexe pas),
 puis recherche par ISIN, puis repli sur le nom du produit nettoyé. Le résultat est
-mis en cache. Un ISIN qui échoue aux trois est signalé sur la page Données et
-exclu de la valorisation plutôt que compté à zéro.
+mis en cache. Un titre trouvé par son nom est marqué « à vérifier », et le symbole
+de chaque ligne se corrige sur la page **Données** (« Cours de tes titres »). Un
+titre sans cours est signalé sur toutes les pages et exclu des totaux, coût
+compris, plutôt que compté à zéro.
+
+**Cours** — lus à l'ouverture, puis toutes les cinq minutes tant que la page est
+à l'écran ; l'heure de lecture s'affiche en haut, avec un bouton pour actualiser.
+Les derniers cours connus sont gardés : si Yahoo ne répond pas, les montants
+restent justes à cette heure-là et l'application le dit.
+
+**Divisions d'actions** — quand un titre se divise (10 pour 1, par exemple), les
+quantités achetées avant sont ramenées aux actions d'aujourd'hui, que le courtier
+ait inscrit l'opération ou non. Les lignes enregistrées ne changent pas.
 
 ## Particularités du compte Ledger
 
@@ -276,7 +289,13 @@ créerait une performance de change fictive. Le prix unitaire est déduit de cet
 contre-valeur, ce qui permet aussi de chiffrer les frais de réseau sans requête
 supplémentaire.
 
-**Ce qui est retenu.** Seules les opérations `IN` confirmées sont importées, et
+**Symboles.** Plusieurs cryptos portent chez Yahoo un nom à elles, parce qu'une
+autre avait déjà pris leur sigle (Uniswap est `UNI7083-EUR`) : `server/crypto.js`
+les retrouve en vérifiant leur nom. Une crypto inconnue reste « sans cours »,
+jamais au prix d'une autre.
+
+**Ce qui est retenu.** Seules les opérations `IN` confirmées sont importées, sauf
+celles qui viennent d'un autre de tes comptes (même identifiant qu'un `OUT`), et
 leur contre-valeur à réception sert de prix de revient. Les `OUT` et les
 opérations non confirmées sont signalées à l'import puis ignorées.
 
@@ -313,8 +332,10 @@ tranché en silence.
 Une saisie manuelle reste possible sans relevé. On commence par le **solde de
 départ** du livret : il est enregistré comme un mouvement, compté comme apport,
 et les intérêts se mesurent à partir de lui. On ajoute ensuite les versements,
-puis on met le solde à jour quand la banque verse les intérêts. Importer un
-relevé efface ce solde manuel, devenu moins fiable que les opérations.
+puis on met le solde à jour quand la banque verse les intérêts ; il avance ensuite
+avec les versements. Importer un relevé remplace les saisies de la période qu'il
+couvre. S'il ne remonte pas à l'ouverture du livret, la différence avec le solde
+saisi est gardée comme solde de départ, la veille de la première opération.
 
 Le **taux en vigueur** vient des données ouvertes de la Caisse des Dépôts (jeu
 `flux-et-taux-la-ldds-lep`, l'opérateur du Livret A), mis en cache 24 h. Il est
@@ -362,6 +383,9 @@ Le bloc sépare trois chiffres que l'on confond facilement :
   rapport valeur/coût le surestimerait : l'argent versé le mois dernier n'a pas
   travaillé aussi longtemps que celui d'il y a deux ans.
 
+Rien de tout cela ne s'affiche avant un an d'historique : prolonger un mois sur
+dix ans transformait un seul versement en fortune.
+
 La projection compose le patrimoine actuel au TRI en y ajoutant l'apport annuel
 habituel, sur 10 ans. La bande couvre ±2 points de rendement, et la courbe en
 pointillés montre où l'on arriverait **sans aucun rendement** — l'écart entre les
@@ -400,31 +424,34 @@ sur un portefeuille important.
 Le graphe est calculé en euros, en convertissant chaque jour au taux de change
 *de ce jour-là* (historique `EURUSD=X`) : les apports sont des montants EUR réels,
 donc les valoriser au taux du jour créerait une fausse performance de change. Les
-indices de comparaison (S&P 500 `^GSPC`, Nasdaq 100 `^NDX`) sont rebasés à 0 % au
-début de la période affichée, comme le portefeuille.
+indices de comparaison (S&P 500 `^GSPC`, Nasdaq 100 `^NDX`) sont eux aussi convertis
+en euros au taux de chaque jour, puis rebasés à 0 % au début de la période affichée,
+comme le portefeuille. Ce sont des indices hors dividendes.
+
+Un achat compte comme travaillant dès le début de sa journée, une vente comme
+partant à la fin. Rapporter un gros versement à la seule valeur de la veille faisait
+peser ses frais sur un portefeuille parfois cent fois plus petit : 50 € de frais
+s'affichaient comme −50 %.
 
 Sur la vue combinée, le TWR peut dépasser celui de chaque compte pris séparément.
 Ce n'est pas une erreur : la période commune démarre au premier achat tous comptes
 confondus, et sur la partie où les deux coexistent, le mélange peut faire mieux
 que le compte le plus ancien.
 
-**CAGR** — affiché seulement au-delà d'un an de détention. En deçà, annualiser
+**Rendement par an** — taux de rentabilité interne, qui tient compte de la date de
+chaque achat et de chaque vente. Affiché seulement au-delà d'un an de détention. En
+deçà, annualiser
 produit des valeurs absurdes (25 jours de détention à +30 % donnerait +4000 %/an).
 
-**Frais** — affichés séparément dans la carte Frais de la page Investissements.
-Leur place dans le prix de revient **dépend de la source** : inclus pour le PEA
-(montant net de l'avis d'opéré), Trade Republic (frais d'ordre et taxe sur les
-transactions financières) et Ledger (frais de réseau), exclus pour DEGIRO
-(colonne « Montant EUR », avant frais). La performance DEGIRO est donc
-légèrement flattée par rapport aux autres comptes ; l'harmonisation est notée
-dans `docs/TODO.md`.
+**Frais** — inclus dans le prix de revient, quelle que soit la source, et affichés
+séparément dans la carte Frais de la page Investissements.
 
 ## Limites connues
 
 - Les dividendes ne sont pas suivis : les relevés de transactions ne les contiennent pas.
 - **Ventes** : une vente sort les titres au prix de revient moyen pondéré ; sa
   plus-value, nette des frais de vente, entre dans le gain total. Gérées pour
-  DEGIRO et Trade Republic, pas encore pour les avis PDF de vente du PEA.
+  DEGIRO et Trade Republic, pas encore pour les avis PDF de vente de Boursorama.
 - Yahoo Finance est une API non officielle, sans garantie de disponibilité.
 - Les données sont stockées dans le `localStorage` du navigateur : elles sont
   propres à ce navigateur et disparaissent si l'on efface les données du site.
