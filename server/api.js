@@ -1,73 +1,23 @@
 import express from 'express'
 import YahooFinance from 'yahoo-finance2'
+import { cryptoCandidates, pickCrypto } from './crypto.js'
+import { inMajorUnit, majorCurrency } from './units.js'
 
-const yahooFinance = new YahooFinance({
-  suppressNotices: ['yahooSurvey', 'ripHistorical'],
-})
-
-// No CORS: the Vite dev server proxies /api, so the browser only ever makes
-// same-origin requests. Allowing other origins would let any open website use
-// this API.
-const app = express()
-
-const cache = new Map()
 const CACHE_TTL = 60_000
 const CACHE_MAX_ENTRIES = 5_000
+/** Quotes asked for in one call to Yahoo. */
+const QUOTE_BATCH = 50
+const RETRY_DELAYS = [500, 1500]
 
 /** Bounds every list parameter, so one request cannot fan out without limit. */
 const MAX_ITEMS_PER_REQUEST = 100
-
-/**
- * Caches the promise, not its result: identical requests arriving together
- * (a page load asks for the same quote several times) share one Yahoo call.
- * A failure is dropped at once so the next request tries again.
- */
-function cached(key, ttl, fn) {
-  const hit = cache.get(key)
-  if (hit && Date.now() < hit.expires) return hit.value
-  if (cache.size >= CACHE_MAX_ENTRIES) sweepCache()
-  const value = retryOnce(fn)
-  cache.set(key, { expires: Date.now() + ttl, value })
-  value.catch(() => {
-    if (cache.get(key)?.value === value) cache.delete(key)
-  })
-  return value
-}
-
-/**
- * A dropped connection ("fetch failed") is usually gone a moment later; a
- * refusal from Yahoo (unknown symbol, quota) is not, and is not retried.
- */
-async function retryOnce(fn) {
-  try {
-    return await fn()
-  } catch (err) {
-    const transient = /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/i.test(
-      `${err?.message} ${err?.cause?.code ?? ''}`
-    )
-    if (!transient) throw err
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    return fn()
-  }
-}
-
-/** Drops expired entries, then the oldest ones if the cache is still full. */
-function sweepCache() {
-  const now = Date.now()
-  for (const [key, entry] of cache) {
-    if (entry.expires <= now) cache.delete(key)
-  }
-  for (const key of cache.keys()) {
-    if (cache.size < CACHE_MAX_ENTRIES) break
-    cache.delete(key)
-  }
-}
 
 // Yahoo symbols: letters, digits and . - ^ = (BTC-EUR, CW8.PA, ^GSPC, EURUSD=X).
 const SYMBOL = /^[A-Za-z0-9.^=-]{1,20}$/
 const ISIN = /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/
 const CURRENCY = /^[A-Za-z]{3}$/
 const DATE = /^\d{4}-\d{2}-\d{2}$/
+const TICKER = /^[A-Z0-9]{1,12}$/
 
 /**
  * A comma-separated query parameter, keeping only well-formed items: one
@@ -120,273 +70,71 @@ function cleanProductName(name) {
 }
 
 /**
- * ISIN → Yahoo symbol. Needed because broker documents identify instruments
- * by ISIN and product name only, and names drift over time (a fund changing
- * issuer keeps its ISIN but not its name).
+ * A dropped connection ("fetch failed") or a burst turned away ("Too Many
+ * Requests") is usually fine a moment later; any other refusal from Yahoo is
+ * not, and is not retried.
  */
-app.get('/api/resolve', async (req, res) => {
-  try {
-    const isins = listParam(req.query.isins, ISIN)
-    let names = {}
+async function withRetry(fn, delays) {
+  for (let attempt = 0; ; attempt++) {
     try {
-      names = typeof req.query.names === 'string' ? JSON.parse(req.query.names) : {}
-    } catch {
-      names = {}
-    }
-    if (!isins.length) return res.json([])
-    if (tooMany(res, isins)) return
-
-    const results = await Promise.allSettled(
-      isins.map((isin) =>
-        cached(`resolve:${isin}`, 24 * 3600_000, async () => {
-          if (ISIN_OVERRIDES[isin]) {
-            const symbol = ISIN_OVERRIDES[isin]
-            const q = await yahooFinance.quote(symbol).catch(() => null)
-            return {
-              isin,
-              symbol,
-              currency: q?.currency ?? null,
-              name: tidyName(q?.shortName || q?.longName || symbol),
-            }
-          }
-
-          let found = await yahooFinance.search(isin, { quotesCount: 10 })
-          let candidates = (found.quotes || []).filter((q) => q.symbol)
-
-          // Yahoo does not index every ISIN; fall back to the product name.
-          if (!candidates.length && typeof names[isin] === 'string') {
-            const cleaned = cleanProductName(names[isin])
-            if (cleaned) {
-              found = await yahooFinance.search(cleaned, { quotesCount: 10 })
-              candidates = (found.quotes || []).filter(
-                (q) => q.symbol && !q.symbol.includes('=')
-              )
-            }
-          }
-
-          // Prefer a real tradable listing over a mutual-fund mirror, and
-          // Euronext Paris for French ISINs so PEA lines price in EUR.
-          const score = (q) => {
-            let s = 0
-            if (q.quoteType === 'EQUITY') s += 3
-            if (q.quoteType === 'ETF') s += 3
-            if (q.quoteType === 'MUTUALFUND') s -= 2
-            if (isin.startsWith('FR') && q.symbol.endsWith('.PA')) s += 4
-            if (!isin.startsWith('FR') && !q.symbol.includes('.')) s += 2
-            return s
-          }
-          const best = candidates.sort((a, b) => score(b) - score(a))[0]
-          if (!best) return null
-
-          let currency = null
-          let name = best.shortname || best.longname || null
-          try {
-            const q = await yahooFinance.quote(best.symbol)
-            currency = q?.currency ?? null
-            name = q?.shortName || q?.longName || name
-          } catch {
-            /* symbol still usable without the extra detail */
-          }
-
-          return { isin, symbol: best.symbol, currency, name: tidyName(name) }
-        })
-      )
-    )
-
-    res.json(
-      results
-        .map((r) => (r.status === 'fulfilled' ? r.value : null))
-        .filter(Boolean)
-    )
-  } catch (err) {
-    console.error('Error resolving ISINs:', err.message)
-    res.status(502).json({ error: err.message })
-  }
-})
-
-/**
- * Livret A rate, from the Caisse des Dépôts open data (it operates the
- * Livret A, so this is the reference source). The rate moves twice a year at
- * most, hence the long cache.
- */
-app.get('/api/livret-a', async (req, res) => {
-  try {
-    const data = await cached('livretA', 24 * 3600_000, async () => {
-      const url =
-        'https://opendata.caissedesdepots.fr/api/explore/v2.1/catalog/datasets' +
-        '/flux-et-taux-la-ldds-lep/records' +
-        '?limit=1&order_by=date%20desc&select=date,tla_tldds_percent'
-
-      const response = await fetch(url, {
-        headers: { 'User-Agent': 'portfolio-tracker' },
-        signal: AbortSignal.timeout(10_000),
-      })
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-
-      const json = await response.json()
-      const row = json.results?.[0]
-      if (!row?.tla_tldds_percent) throw new Error('taux absent de la réponse')
-
-      return {
-        rate: Math.round(row.tla_tldds_percent * 100) / 100,
-        since: row.date,
-      }
-    })
-
-    res.json(data)
-  } catch (err) {
-    console.error('Error fetching Livret A rate:', err.message)
-    res.status(502).json({ error: err.message })
-  }
-})
-
-app.get('/api/quotes', async (req, res) => {
-  try {
-    const symbols = listParam(req.query.symbols, SYMBOL)
-    if (!symbols.length) return res.json([])
-    if (tooMany(res, symbols)) return
-
-    const results = await Promise.allSettled(
-      symbols.map((s) =>
-        cached(`quote:${s}`, CACHE_TTL, () => yahooFinance.quote(s))
-      )
-    )
-
-    const quotes = results
-      .map((r, i) => {
-        if (r.status === 'fulfilled' && r.value) {
-          const q = r.value
-          return {
-            symbol: symbols[i],
-            price: q.regularMarketPrice,
-            currency: q.currency,
-            change: q.regularMarketChange,
-            changePercent: q.regularMarketChangePercent,
-            marketCap: q.marketCap,
-            name: tidyName(q.shortName || q.longName),
-          }
-        }
-        return null
-      })
-      .filter(Boolean)
-
-    res.json(quotes)
-  } catch (err) {
-    console.error('Error fetching quotes:', err.message)
-    res.status(502).json({ error: err.message })
-  }
-})
-
-app.get('/api/history', async (req, res) => {
-  try {
-    const { symbol, from } = req.query
-    if (typeof symbol !== 'string' || !SYMBOL.test(symbol)) {
-      return res.status(400).json({ error: 'symbole invalide' })
-    }
-    if (from !== undefined && (typeof from !== 'string' || !DATE.test(from))) {
-      return res.status(400).json({ error: 'date de début invalide' })
-    }
-
-    const period1 = from || '2024-01-01'
-    const result = await cached(
-      `chart:${symbol}:${period1}`,
-      15 * 60_000,
-      () => yahooFinance.chart(symbol, { period1, interval: '1d' })
-    )
-
-    const data = (result.quotes || [])
-      .filter((d) => d.close != null)
-      .map((d) => ({
-        date: d.date.toISOString().split('T')[0],
-        close: d.close,
-        adjClose: d.adjclose ?? d.close,
-      }))
-
-    res.json(data)
-  } catch (err) {
-    console.error('Error fetching history:', err.message)
-    res.status(502).json({ error: err.message })
-  }
-})
-
-/**
- * Units of each currency per 1 EUR. EUR is always 1, so a portfolio that
- * holds only euro instruments needs no network call.
- */
-app.get('/api/fx', async (req, res) => {
-  try {
-    const currencies = [...new Set(listParam(req.query.currencies, CURRENCY))]
-    if (tooMany(res, currencies)) return
-    const rates = { EUR: 1 }
-
-    const wanted = currencies.filter((c) => c !== 'EUR')
-    const results = await Promise.allSettled(
-      wanted.map((c) =>
-        cached(`fx:EUR${c}`, CACHE_TTL, () =>
-          yahooFinance.quote(`EUR${c}=X`)
+      return await fn()
+    } catch (err) {
+      const transient =
+        /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|too many requests|\b429\b/i.test(
+          `${err?.message} ${err?.code ?? ''} ${err?.cause?.code ?? ''}`
         )
-      )
-    )
-
-    results.forEach((r, i) => {
-      if (r.status === 'fulfilled' && r.value?.regularMarketPrice) {
-        rates[wanted[i]] = r.value.regularMarketPrice
-      }
-    })
-
-    res.json(rates)
-  } catch (err) {
-    console.error('Error fetching fx rates:', err.message)
-    res.status(502).json({ error: err.message })
+      if (!transient || attempt >= delays.length) throw err
+      await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
+    }
   }
-})
+}
+
+/** Calendar day of `date` where the instrument trades, as YYYY-MM-DD. */
+function dayFormatter(timeZone) {
+  try {
+    const format = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    return (date) => format.format(date)
+  } catch {
+    return (date) => date.toISOString().slice(0, 10)
+  }
+}
 
 /**
- * Detail view of one instrument. Reuses the quote cache of /api/quotes: the
- * same Yahoo quote object carries the day's range, 52-week extremes, P/E and
- * the after-hours price.
+ * Daily closes, dated on the exchange's own calendar: Yahoo stamps a day at
+ * its opening, and London's midnight is still the day before in UTC all
+ * summer. Closes are already adjusted for later splits, so the day a split
+ * takes effect carries its ratio, for the share counts to follow.
  */
-app.get('/api/instrument', async (req, res) => {
-  const { symbol } = req.query
-  if (typeof symbol !== 'string' || !SYMBOL.test(symbol)) {
-    return res.status(400).json({ error: 'symbole invalide' })
+function dailyRows(result) {
+  const currency = result.meta?.currency
+  const dayOf = dayFormatter(result.meta?.exchangeTimezoneName ?? 'UTC')
+  const rows = (result.quotes || [])
+    .filter((q) => q.close != null)
+    .map((q) => ({
+      date: dayOf(new Date(q.date)),
+      close: inMajorUnit(q.close, currency),
+      adjClose: inMajorUnit(q.adjclose ?? q.close, currency),
+    }))
+  for (const split of result.events?.splits ?? []) {
+    const ratio = split.numerator / split.denominator
+    if (!(ratio > 0) || ratio === 1) continue
+    const day = dayOf(new Date(split.date))
+    const row = rows.find((r) => r.date >= day)
+    if (row) row.split = (row.split ?? 1) * ratio
   }
-  try {
-    const q = await cached(`quote:${symbol}`, CACHE_TTL, () => yahooFinance.quote(symbol))
-    if (!q) return res.status(404).json({ error: 'symbole inconnu' })
-    res.json({
-      symbol,
-      name: tidyName(q.longName || q.shortName || symbol),
-      exchange: q.fullExchangeName ?? null,
-      timezone: q.exchangeTimezoneName ?? 'UTC',
-      quoteType: q.quoteType ?? null,
-      marketState: q.marketState ?? null,
-      currency: q.currency ?? 'EUR',
-      price: q.regularMarketPrice ?? null,
-      change: q.regularMarketChange ?? null,
-      changePercent: q.regularMarketChangePercent ?? null,
-      time: q.regularMarketTime ?? null,
-      previousClose: q.regularMarketPreviousClose ?? null,
-      open: q.regularMarketOpen ?? null,
-      dayHigh: q.regularMarketDayHigh ?? null,
-      dayLow: q.regularMarketDayLow ?? null,
-      volume: q.regularMarketVolume ?? null,
-      averageVolume: q.averageDailyVolume3Month ?? null,
-      marketCap: q.marketCap ?? null,
-      trailingPE: q.trailingPE ?? null,
-      dividendYield: q.dividendYield ?? null,
-      fiftyTwoWeekHigh: q.fiftyTwoWeekHigh ?? null,
-      fiftyTwoWeekLow: q.fiftyTwoWeekLow ?? null,
-      postMarketPrice: q.postMarketPrice ?? null,
-      postMarketChange: q.postMarketChange ?? null,
-      postMarketChangePercent: q.postMarketChangePercent ?? null,
-      postMarketTime: q.postMarketTime ?? null,
-    })
-  } catch (err) {
-    console.error('Error fetching instrument:', err.message)
-    res.status(502).json({ error: err.message })
-  }
-})
+  return rows
+}
+
+const toIso = (time) => {
+  if (time == null) return null
+  const date = typeof time === 'number' ? new Date(time * 1000) : new Date(time)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
 
 /**
  * How far back and how finely each range of the detail chart looks. "1d" and
@@ -404,48 +152,417 @@ const CHART_RANGES = {
   max: { days: 40000, interval: '1mo', prePost: false, ttl: 6 * 3600_000 },
 }
 
-app.get('/api/chart', async (req, res) => {
-  const { symbol, range } = req.query
-  const spec = CHART_RANGES[range]
-  if (typeof symbol !== 'string' || !SYMBOL.test(symbol) || !spec) {
-    return res.status(400).json({ error: 'symbole ou période invalide' })
+/**
+ * The API over a Yahoo client. The client is a parameter so the tests can
+ * stand in for Yahoo; `retryDelays` lets them skip the waits.
+ */
+export function createApi(yahooFinance, { retryDelays = RETRY_DELAYS } = {}) {
+  // No CORS: the Vite dev server proxies /api, so the browser only ever makes
+  // same-origin requests. Allowing other origins would let any open website
+  // use this API.
+  const app = express()
+  const cache = new Map()
+
+  /**
+   * Caches the promise, not its result: identical requests arriving together
+   * (a page load asks for the same quote several times) share one Yahoo call.
+   * A failure is dropped at once so the next request tries again.
+   */
+  function cached(key, ttl, fn) {
+    const hit = cache.get(key)
+    if (hit && Date.now() < hit.expires) return hit.value
+    return remember(key, ttl, withRetry(fn, retryDelays))
   }
-  try {
-    const now = new Date()
-    const period1 =
-      spec.days == null
-        ? new Date(Date.UTC(now.getUTCFullYear(), 0, 1))
-        : new Date(now.getTime() - spec.days * 86_400_000)
-    const result = await cached(`ichart:${symbol}:${range}`, spec.ttl, () =>
-      yahooFinance.chart(symbol, {
-        period1,
-        interval: spec.interval,
-        includePrePost: spec.prePost,
-      })
-    )
-    const meta = result.meta ?? {}
-    const regular = meta.currentTradingPeriod?.regular
-    const post = meta.currentTradingPeriod?.post
-    res.json({
-      timezone: meta.exchangeTimezoneName ?? 'UTC',
-      instrumentType: meta.instrumentType ?? null,
-      gmtoffset: meta.gmtoffset ?? 0,
-      regularStart: regular?.start ?? null,
-      regularEnd: regular?.end ?? null,
-      postEnd: post?.end ?? null,
-      points: (result.quotes || [])
-        .filter((q) => q.close != null)
-        .map((q) => ({ t: new Date(q.date).getTime(), close: q.close })),
+
+  function remember(key, ttl, value) {
+    if (cache.size >= CACHE_MAX_ENTRIES) sweepCache()
+    cache.set(key, { expires: Date.now() + ttl, value })
+    value.catch(() => forget(key, value))
+    return value
+  }
+
+  function forget(key, value) {
+    if (cache.get(key)?.value === value) cache.delete(key)
+  }
+
+  /** Drops expired entries, then the oldest ones if the cache is still full. */
+  function sweepCache() {
+    const now = Date.now()
+    for (const [key, entry] of cache) {
+      if (entry.expires <= now) cache.delete(key)
+    }
+    for (const key of cache.keys()) {
+      if (cache.size < CACHE_MAX_ENTRIES) break
+      cache.delete(key)
+    }
+  }
+
+  /**
+   * Quotes by symbol, null for a symbol Yahoo does not know. Asked for
+   * together: one call per symbol got whole portfolios turned away by Yahoo's
+   * rate limit. `failed` lists the symbols that got no answer at all, which
+   * must not be mistaken for unknown ones.
+   */
+  async function getQuotes(symbols) {
+    const wanted = [...new Set(symbols)]
+    const missing = wanted.filter((s) => {
+      const hit = cache.get(`quote:${s}`)
+      return !hit || Date.now() >= hit.expires
     })
-  } catch (err) {
-    console.error('Error fetching chart:', err.message)
-    res.status(502).json({ error: err.message })
+    for (let i = 0; i < missing.length; i += QUOTE_BATCH) {
+      const batch = missing.slice(i, i + QUOTE_BATCH)
+      // Unvalidated: one field Yahoo changes must not cost fifty prices.
+      const answer = withRetry(
+        () => yahooFinance.quote(batch, { return: 'map' }, { validateResult: false }),
+        retryDelays
+      )
+      for (const s of batch) {
+        remember(`quote:${s}`, CACHE_TTL, answer.then((map) => map.get(s) ?? null))
+      }
+    }
+
+    const settled = await Promise.allSettled(wanted.map((s) => cache.get(`quote:${s}`)?.value))
+    const quotes = new Map()
+    const failed = []
+    settled.forEach((r, i) => {
+      if (r.status === 'fulfilled') quotes.set(wanted[i], r.value ?? null)
+      else failed.push({ symbol: wanted[i], reason: r.reason })
+    })
+    return { quotes, failed }
   }
-})
 
-/** Lets a second launch of the packaged app recognise an instance already running. */
-app.get('/api/health', (req, res) => {
-  res.json({ app: 'portfolio-tracker' })
-})
+  /** One quote; throws when Yahoo gave no answer. */
+  async function getQuote(symbol) {
+    const { quotes, failed } = await getQuotes([symbol])
+    if (failed.length) throw failed[0].reason
+    return quotes.get(symbol)
+  }
 
-export { app }
+  /** An answer with holes must not be kept by a cache in front of this server. */
+  function partial(res) {
+    res.set('Cache-Control', 'no-store')
+  }
+
+  function fail(res, what, err) {
+    console.error(`Error fetching ${what}:`, err?.message)
+    res.status(502).json({ error: err?.message ?? 'Yahoo Finance ne répond pas' })
+  }
+
+  /** Prefer a real tradable listing over a mutual-fund mirror, and Euronext
+   *  Paris for French ISINs so PEA lines price in EUR. */
+  function bestListing(candidates, isin) {
+    const score = (q) => {
+      let s = 0
+      if (q.quoteType === 'EQUITY') s += 3
+      if (q.quoteType === 'ETF') s += 3
+      if (q.quoteType === 'MUTUALFUND') s -= 2
+      if (isin.startsWith('FR') && q.symbol.endsWith('.PA')) s += 4
+      if (!isin.startsWith('FR') && !q.symbol.includes('.')) s += 2
+      return s
+    }
+    return [...candidates].sort((a, b) => score(b) - score(a))[0] ?? null
+  }
+
+  async function describe(isin, symbol, fallbackName, byName) {
+    // The symbol is usable without the extra detail.
+    const q = await getQuote(symbol).catch(() => null)
+    return {
+      isin,
+      symbol,
+      currency: majorCurrency(q?.currency) ?? null,
+      name: tidyName(q?.shortName || q?.longName || fallbackName || symbol),
+      ...(byName ? { byName: true } : {}),
+    }
+  }
+
+  async function searchListings(query) {
+    const found = await yahooFinance.search(query, { quotesCount: 10 }, { validateResult: false })
+    return (found.quotes || []).filter((q) => q.symbol && !q.symbol.includes('='))
+  }
+
+  /**
+   * ISIN → Yahoo symbol. Needed because broker documents identify instruments
+   * by ISIN and product name only, and names drift over time (a fund changing
+   * issuer keeps its ISIN but not its name). An ISIN Yahoo does not index is
+   * looked up by product name when the client gives one; that match is a
+   * guess, flagged `byName`, and cached under the name too, so that one
+   * caller's name never decides another's symbol.
+   */
+  app.get('/api/resolve', async (req, res) => {
+    try {
+      const isins = listParam(req.query.isins, ISIN)
+      let names = {}
+      try {
+        names = typeof req.query.names === 'string' ? JSON.parse(req.query.names) : {}
+      } catch {
+        names = {}
+      }
+      if (!isins.length) return res.json([])
+      if (tooMany(res, isins)) return
+
+      const lookup = async (isin) => {
+        if (ISIN_OVERRIDES[isin]) return describe(isin, ISIN_OVERRIDES[isin])
+        const byIsin = bestListing(
+          await cached(`search:${isin}`, 24 * 3600_000, () => searchListings(isin)),
+          isin
+        )
+        if (byIsin) return describe(isin, byIsin.symbol, byIsin.shortname || byIsin.longname)
+
+        const cleaned = typeof names?.[isin] === 'string' ? cleanProductName(names[isin]) : ''
+        if (!cleaned) return null
+        const byName = bestListing(
+          await cached(`search:${cleaned}`, 24 * 3600_000, () => searchListings(cleaned)),
+          isin
+        )
+        return byName
+          ? describe(isin, byName.symbol, byName.shortname || byName.longname, true)
+          : null
+      }
+
+      const results = await Promise.allSettled(isins.map(lookup))
+      const failures = results.filter((r) => r.status === 'rejected')
+      if (failures.length === results.length) throw failures[0].reason
+      if (failures.length) partial(res)
+      res.json(results.map((r) => (r.status === 'fulfilled' ? r.value : null)).filter(Boolean))
+    } catch (err) {
+      fail(res, 'ISINs', err)
+    }
+  })
+
+  /**
+   * Coin ticker → Yahoo symbol, keyed as the portfolio names the line
+   * (`UNI-EUR`), since several tickers are listed under another name.
+   */
+  app.get('/api/crypto', async (req, res) => {
+    try {
+      const tickers = listParam(req.query.tickers, TICKER)
+      if (!tickers.length) return res.json([])
+      if (tooMany(res, tickers)) return
+      const { quotes, failed } = await getQuotes(tickers.flatMap(cryptoCandidates))
+      if (failed.length) throw failed[0].reason
+      res.json(
+        tickers
+          .map((ticker) => {
+            const found = pickCrypto(ticker, quotes)
+            return found && { isin: `${ticker}-EUR`, ...found, name: tidyName(found.name) }
+          })
+          .filter(Boolean)
+      )
+    } catch (err) {
+      fail(res, 'coins', err)
+    }
+  })
+
+  /**
+   * Livret A rate, from the Caisse des Dépôts open data (it operates the
+   * Livret A, so this is the reference source). The rate moves twice a year at
+   * most, hence the long cache.
+   */
+  app.get('/api/livret-a', async (req, res) => {
+    try {
+      const data = await cached('livretA', 24 * 3600_000, async () => {
+        const url =
+          'https://opendata.caissedesdepots.fr/api/explore/v2.1/catalog/datasets' +
+          '/flux-et-taux-la-ldds-lep/records' +
+          '?limit=1&order_by=date%20desc&select=date,tla_tldds_percent'
+
+        const response = await fetch(url, {
+          headers: { 'User-Agent': 'portfolio-tracker' },
+          signal: AbortSignal.timeout(10_000),
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+
+        const json = await response.json()
+        const row = json.results?.[0]
+        if (!row?.tla_tldds_percent) throw new Error('taux absent de la réponse')
+
+        return {
+          rate: Math.round(row.tla_tldds_percent * 100) / 100,
+          since: row.date,
+        }
+      })
+
+      res.json(data)
+    } catch (err) {
+      fail(res, 'Livret A rate', err)
+    }
+  })
+
+  /**
+   * Live quotes. A symbol Yahoo does not know is simply absent; an outage is
+   * an error, never an empty list, or the app would take it for a portfolio
+   * without a single listed line.
+   */
+  app.get('/api/quotes', async (req, res) => {
+    try {
+      const symbols = listParam(req.query.symbols, SYMBOL)
+      if (!symbols.length) return res.json([])
+      if (tooMany(res, symbols)) return
+
+      const { quotes, failed } = await getQuotes(symbols)
+      if (failed.length === new Set(symbols).size) throw failed[0].reason
+      if (failed.length) partial(res)
+
+      res.json(
+        [...quotes].flatMap(([symbol, q]) =>
+          q
+            ? [
+                {
+                  symbol,
+                  price: inMajorUnit(q.regularMarketPrice, q.currency),
+                  currency: majorCurrency(q.currency),
+                  change: inMajorUnit(q.regularMarketChange, q.currency),
+                  changePercent: q.regularMarketChangePercent,
+                  marketCap: q.marketCap,
+                  name: tidyName(q.shortName || q.longName),
+                },
+              ]
+            : []
+        )
+      )
+    } catch (err) {
+      fail(res, 'quotes', err)
+    }
+  })
+
+  app.get('/api/history', async (req, res) => {
+    try {
+      const { symbol, from } = req.query
+      if (typeof symbol !== 'string' || !SYMBOL.test(symbol)) {
+        return res.status(400).json({ error: 'symbole invalide' })
+      }
+      if (from !== undefined && (typeof from !== 'string' || !DATE.test(from))) {
+        return res.status(400).json({ error: 'date de début invalide' })
+      }
+
+      const period1 = from || '2024-01-01'
+      const result = await cached(`chart:${symbol}:${period1}`, 15 * 60_000, () =>
+        yahooFinance.chart(symbol, { period1, interval: '1d' })
+      )
+      res.json(dailyRows(result))
+    } catch (err) {
+      fail(res, 'history', err)
+    }
+  })
+
+  /**
+   * Units of each currency per 1 EUR, always of the main unit. EUR is always
+   * 1, so a portfolio that holds only euro instruments needs no network call.
+   */
+  app.get('/api/fx', async (req, res) => {
+    try {
+      const currencies = [...new Set(listParam(req.query.currencies, CURRENCY).map(majorCurrency))]
+      if (tooMany(res, currencies)) return
+      const rates = { EUR: 1 }
+
+      const wanted = currencies.filter((c) => c !== 'EUR')
+      const { quotes, failed } = await getQuotes(wanted.map((c) => `EUR${c}=X`))
+      if (wanted.length && failed.length === wanted.length) throw failed[0].reason
+      if (failed.length) partial(res)
+      for (const c of wanted) {
+        const rate = quotes.get(`EUR${c}=X`)?.regularMarketPrice
+        if (rate) rates[c] = rate
+      }
+
+      res.json(rates)
+    } catch (err) {
+      fail(res, 'fx rates', err)
+    }
+  })
+
+  /**
+   * Detail view of one instrument. Reuses the quote cache of /api/quotes: the
+   * same Yahoo quote object carries the day's range, 52-week extremes, P/E and
+   * the after-hours price.
+   */
+  app.get('/api/instrument', async (req, res) => {
+    const { symbol } = req.query
+    if (typeof symbol !== 'string' || !SYMBOL.test(symbol)) {
+      return res.status(400).json({ error: 'symbole invalide' })
+    }
+    try {
+      const q = await getQuote(symbol)
+      if (!q) return res.status(404).json({ error: 'symbole inconnu' })
+      const price = (value) => inMajorUnit(value, q.currency) ?? null
+      res.json({
+        symbol,
+        name: tidyName(q.longName || q.shortName || symbol),
+        exchange: q.fullExchangeName ?? null,
+        timezone: q.exchangeTimezoneName ?? 'UTC',
+        quoteType: q.quoteType ?? null,
+        marketState: q.marketState ?? null,
+        currency: majorCurrency(q.currency) ?? 'EUR',
+        price: price(q.regularMarketPrice),
+        change: price(q.regularMarketChange),
+        changePercent: q.regularMarketChangePercent ?? null,
+        time: toIso(q.regularMarketTime),
+        previousClose: price(q.regularMarketPreviousClose),
+        open: price(q.regularMarketOpen),
+        dayHigh: price(q.regularMarketDayHigh),
+        dayLow: price(q.regularMarketDayLow),
+        volume: q.regularMarketVolume ?? null,
+        averageVolume: q.averageDailyVolume3Month ?? null,
+        marketCap: q.marketCap ?? null,
+        trailingPE: q.trailingPE ?? null,
+        dividendYield: q.dividendYield ?? null,
+        fiftyTwoWeekHigh: price(q.fiftyTwoWeekHigh),
+        fiftyTwoWeekLow: price(q.fiftyTwoWeekLow),
+        postMarketPrice: price(q.postMarketPrice),
+        postMarketChange: price(q.postMarketChange),
+        postMarketChangePercent: q.postMarketChangePercent ?? null,
+        postMarketTime: toIso(q.postMarketTime),
+      })
+    } catch (err) {
+      fail(res, 'instrument', err)
+    }
+  })
+
+  app.get('/api/chart', async (req, res) => {
+    const { symbol, range } = req.query
+    const spec = Object.hasOwn(CHART_RANGES, range ?? '') ? CHART_RANGES[range] : null
+    if (typeof symbol !== 'string' || !SYMBOL.test(symbol) || !spec) {
+      return res.status(400).json({ error: 'symbole ou période invalide' })
+    }
+    try {
+      const now = new Date()
+      const period1 =
+        spec.days == null
+          ? new Date(Date.UTC(now.getUTCFullYear(), 0, 1))
+          : new Date(now.getTime() - spec.days * 86_400_000)
+      const result = await cached(`ichart:${symbol}:${range}`, spec.ttl, () =>
+        yahooFinance.chart(symbol, {
+          period1,
+          interval: spec.interval,
+          includePrePost: spec.prePost,
+        })
+      )
+      const meta = result.meta ?? {}
+      const regular = meta.currentTradingPeriod?.regular
+      const post = meta.currentTradingPeriod?.post
+      res.json({
+        timezone: meta.exchangeTimezoneName ?? 'UTC',
+        instrumentType: meta.instrumentType ?? null,
+        gmtoffset: meta.gmtoffset ?? 0,
+        regularStart: regular?.start ?? null,
+        regularEnd: regular?.end ?? null,
+        postEnd: post?.end ?? null,
+        points: (result.quotes || [])
+          .filter((q) => q.close != null)
+          .map((q) => ({ t: new Date(q.date).getTime(), close: inMajorUnit(q.close, meta.currency) })),
+      })
+    } catch (err) {
+      fail(res, 'chart', err)
+    }
+  })
+
+  /** Lets a second launch of the packaged app recognise an instance already running. */
+  app.get('/api/health', (req, res) => {
+    res.json({ app: 'portfolio-tracker' })
+  })
+
+  return app
+}
+
+export const app = createApi(
+  new YahooFinance({ suppressNotices: ['yahooSurvey', 'ripHistorical'] })
+)

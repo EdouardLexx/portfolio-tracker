@@ -1,0 +1,143 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createApi } from './api.js'
+
+// Invented instruments, except where a public listing is the point of the test.
+const QUOTES = {
+  'AAA.PA': { currency: 'EUR', regularMarketPrice: 130, shortName: 'Alpha' },
+  'PENCE.L': {
+    currency: 'GBp',
+    regularMarketPrice: 126.7,
+    regularMarketChange: 2,
+    fiftyTwoWeekHigh: 200,
+    regularMarketTime: 1_750_000_000,
+    shortName: 'Pence plc',
+  },
+  'EURGBP=X': { currency: 'GBP', regularMarketPrice: 0.84 },
+  'BTC-EUR': { currency: 'EUR', regularMarketPrice: 50_000, shortName: 'Bitcoin EUR' },
+  'UNI7083-EUR': { currency: 'EUR', regularMarketPrice: 4, shortName: 'Uniswap EUR' },
+  'TON-EUR': { currency: 'EUR', regularMarketPrice: 0.001, shortName: 'TON Token EUR' },
+  'TON11419-USD': { currency: 'USD', regularMarketPrice: 0.7, shortName: 'Toncoin USD' },
+  'SUI20947-EUR': { currency: 'EUR', regularMarketPrice: 9, shortName: 'Something Else EUR' },
+}
+
+const at = (iso) => new Date(iso)
+const yahoo = {
+  quote: vi.fn(async (symbols) => {
+    if (symbols.includes('DOWN')) throw new Error('Unauthorized')
+    return new Map(symbols.filter((s) => QUOTES[s]).map((s) => [s, QUOTES[s]]))
+  }),
+  search: vi.fn(async (q) => ({
+    quotes: { FR0000000001: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], ALPHA: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }] }[q] ?? [],
+  })),
+  chart: vi.fn(async (symbol) => ({
+    LONDON: {
+      meta: { currency: 'USD', exchangeTimezoneName: 'Europe/London' },
+      // Midnight in London during summer time, then in winter.
+      quotes: [
+        { date: at('2026-07-05T23:00:00Z'), close: 1.1 },
+        { date: at('2026-12-07T00:00:00Z'), close: 1.2 },
+      ],
+    },
+    'PENCE.L': {
+      meta: { currency: 'GBp', exchangeTimezoneName: 'Europe/London' },
+      quotes: [{ date: at('2026-12-07T08:00:00Z'), close: 126, adjclose: 120 }],
+    },
+    SPLIT: {
+      meta: { currency: 'USD', exchangeTimezoneName: 'America/New_York' },
+      quotes: ['2026-06-05', '2026-06-08', '2026-06-10'].map((d) => ({ date: at(`${d}T13:30:00Z`), close: 100 })),
+      events: { splits: [{ date: at('2026-06-09T13:30:00Z'), numerator: 10, denominator: 1 }] },
+    },
+  })[symbol]),
+}
+
+let server, get
+beforeAll(async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  server = createApi(yahoo, { retryDelays: [1, 1] }).listen(0, '127.0.0.1')
+  await new Promise((r) => server.once('listening', r))
+  get = async (path) => {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`)
+    return { status: res.status, body: await res.json(), cache: res.headers.get('cache-control') }
+  }
+})
+afterAll(() => server.close())
+
+describe('/api/quotes', () => {
+  it('asks Yahoo once for the whole list', async () => {
+    yahoo.quote.mockClear()
+    const { body } = await get('/api/quotes?symbols=AAA.PA,PENCE.L,NOPE')
+    expect(yahoo.quote).toHaveBeenCalledTimes(1)
+    expect(body.map((q) => q.symbol)).toEqual(['AAA.PA', 'PENCE.L'])
+  })
+
+  it('gives London prices in pounds, not pence', async () => {
+    const { body } = await get('/api/quotes?symbols=PENCE.L')
+    expect(body[0]).toMatchObject({ price: 1.267, currency: 'GBP', change: 0.02 })
+  })
+
+  it('reports an outage as an error, never as an empty list', async () => {
+    expect((await get('/api/quotes?symbols=DOWN')).status).toBe(502)
+  })
+
+  it('retries a burst turned away', async () => {
+    yahoo.quote.mockImplementationOnce(async () => {
+      throw new Error('Too Many Requests')
+    })
+    expect((await get('/api/quotes?symbols=BTC-EUR')).body[0].price).toBe(50_000)
+  })
+})
+
+describe('/api/fx', () => {
+  it('answers in the main unit whatever code is asked', async () => {
+    expect((await get('/api/fx?currencies=GBp,EUR')).body).toEqual({ EUR: 1, GBP: 0.84 })
+  })
+})
+
+describe('/api/history', () => {
+  it('dates a day where it is traded, summer time included', async () => {
+    const { body } = await get('/api/history?symbol=LONDON&from=2026-07-06')
+    expect(body.map((d) => d.date)).toEqual(['2026-07-06', '2026-12-07'])
+  })
+
+  it('converts pence', async () => {
+    const { body } = await get('/api/history?symbol=PENCE.L&from=2026-12-01')
+    expect(body[0]).toMatchObject({ close: 1.26, adjClose: 1.2 })
+  })
+
+  it('puts a split on the first session it applies to', async () => {
+    const { body } = await get('/api/history?symbol=SPLIT&from=2026-06-01')
+    expect(body.map((d) => d.split)).toEqual([undefined, undefined, 10])
+  })
+})
+
+describe('/api/resolve', () => {
+  it('flags a match made on the product name, and keeps it to that name', async () => {
+    const isin = 'US0000000002'
+    const ask = (names) => get(`/api/resolve?isins=${isin}&names=${encodeURIComponent(JSON.stringify(names))}`)
+    expect((await ask({ [isin]: 'ALPHA' })).body[0]).toMatchObject({ symbol: 'AAA.PA', byName: true })
+    expect((await ask({})).body).toEqual([])
+  })
+
+  it('does not flag a match made on the ISIN', async () => {
+    const { body } = await get('/api/resolve?isins=FR0000000001')
+    expect(body).toEqual([{ isin: 'FR0000000001', symbol: 'AAA.PA', currency: 'EUR', name: 'Alpha' }])
+  })
+})
+
+describe('/api/crypto', () => {
+  it('finds renumbered coins and never another coin of the same ticker', async () => {
+    const { body } = await get('/api/crypto?tickers=BTC,UNI,TON,SUI,ZZZ')
+    expect(body.map((c) => [c.isin, c.symbol, c.currency])).toEqual([
+      ['BTC-EUR', 'BTC-EUR', 'EUR'],
+      ['UNI-EUR', 'UNI7083-EUR', 'EUR'],
+      ['TON-EUR', 'TON11419-USD', 'USD'],
+    ])
+  })
+})
+
+describe('/api/instrument', () => {
+  it('converts every price of the sheet', async () => {
+    const { body } = await get('/api/instrument?symbol=PENCE.L')
+    expect(body).toMatchObject({ currency: 'GBP', price: 1.267, fiftyTwoWeekHigh: 2, time: '2025-06-15T15:06:40.000Z' })
+  })
+})
