@@ -300,3 +300,18 @@ export interface ParseResult {
    */
   supersedes?: { account: AccountKind; refs: string[] }
 }
+
+/** What stands behind a listing, as Yahoo tells it. Weights in percent. */
+export interface FundProfile {
+  symbol: string
+  name: string
+  /** Yahoo's own word: EQUITY, ETF, MUTUALFUND… */
+  type: string | null
+  country: string | null
+  sector: string | null
+  category: string | null
+  /** Empty for a company. */
+  sectors: Record<string, number>
+  /** The first ten at most. */
+  holdings: { symbol: string | null; name: string; percent: number }[]
+}

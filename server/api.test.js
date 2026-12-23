@@ -50,6 +50,23 @@ const yahoo = {
   })[symbol]),
 }
 
+yahoo.quoteSummary = vi.fn(async (symbol) => {
+  if (symbol === 'DOWN') throw new Error('Unauthorized')
+  return {
+    FUND: {
+      price: { quoteType: 'ETF', longName: 'Fonds Exemple' },
+      topHoldings: {
+        holdings: [{ symbol: 'AAA', holdingName: 'Alpha Inc', holdingPercent: 0.0815 }, { symbol: 'NUL', holdingPercent: 0 }],
+        sectorWeightings: [{ technology: 0.3579 }, { energy: 0 }],
+      },
+    },
+    'AAA.PA': {
+      price: { quoteType: 'EQUITY', longName: 'Alpha SA' },
+      assetProfile: { country: 'France', sector: 'Technology', sectorKey: 'technology' },
+    },
+  }[symbol]
+})
+
 let server, get
 beforeAll(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -139,5 +156,27 @@ describe('/api/instrument', () => {
   it('converts every price of the sheet', async () => {
     const { body } = await get('/api/instrument?symbol=PENCE.L')
     expect(body).toMatchObject({ currency: 'GBP', price: 1.267, fiftyTwoWeekHigh: 2, time: '2025-06-15T15:06:40.000Z' })
+  })
+})
+
+describe('/api/profile', () => {
+  it('tells a company from a fund, shares in percent', async () => {
+    const { body } = await get('/api/profile?symbols=FUND,AAA.PA')
+    expect(body[0]).toMatchObject({
+      symbol: 'FUND',
+      type: 'ETF',
+      country: null,
+      sectors: { technology: 35.79 },
+      holdings: [{ symbol: 'AAA', name: 'Alpha Inc', percent: 8.15 }],
+    })
+    expect(body[1]).toMatchObject({ country: 'France', sector: 'technology', holdings: [] })
+  })
+
+  it('answers for the others when one fails, and says so when all do', async () => {
+    const some = await get('/api/profile?symbols=DOWN,AAA.PA')
+    expect(some.body.map((p) => p.symbol)).toEqual(['AAA.PA'])
+    expect((await get('/api/profile?symbols=DOWN')).status).toBe(502)
+    const many = Array.from({ length: 13 }, (_, i) => `S${i}`).join(',')
+    expect((await get(`/api/profile?symbols=${many}`)).status).toBe(400)
   })
 })

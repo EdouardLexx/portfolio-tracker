@@ -866,6 +866,26 @@ panneau. Aucune teinte Tailwind ni variante `dark:` de couleur dans un composant
 Une nouvelle classe d'actifs demande une couleur vérifiée pour les daltoniens à côté
 des quatre autres.
 
+## Pays d'un fonds : lus dans l'indice, pas chez Yahoo
+
+### Decision
+Yahoo donne les secteurs et les dix premières lignes d'un fonds, jamais ses pays. Ils
+viennent d'une petite table datée des principaux indices (fiches MSCI et STOXX),
+l'indice étant reconnu au nom du fonds. Un fonds non reconnu est « Non détaillé ».
+
+### Reason
+Déduire les pays des dix premières lignes surestimerait les États-Unis. Un fonds PEA
+à réplication synthétique ne publie aucune ligne : son nom est la seule source sûre.
+
+### Alternatives
+Une source de données payante, ou lire les pages des émetteurs : un coût, ou une
+lecture qui casserait à chaque refonte de leur site.
+
+### Consequence
+La table vieillit : la date est affichée, et elle se met à jour une ou deux fois par
+an. Une variante (sectorielle, petites valeurs, hors États-Unis…) n'est jamais prise
+pour l'indice entier.
+
 ## Pas de correspondances de titres écrites dans le code
 
 ### Decision

@@ -8,6 +8,7 @@ import type {
 } from '../types'
 import { ACCOUNTS } from '../types'
 import type { Scope } from '../hooks/usePortfolio'
+import { ExposureCard } from '../components/placements/ExposureCard'
 import { FeesSheet } from '../components/placements/FeesSheet'
 import { PerformanceCard } from '../components/placements/PerformanceCard'
 import { PositionsCard } from '../components/placements/PositionsCard'
@@ -111,6 +112,7 @@ export function InvestmentsPage({
           {positions.length ? (
             <>
               <SharesCard positions={positions} colors={colors} onSelect={onSelect} />
+              <ExposureCard positions={positions} onSelect={onSelect} />
               <PositionsCard
                 positions={positions}
                 colors={colors}

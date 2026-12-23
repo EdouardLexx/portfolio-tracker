@@ -35,3 +35,12 @@ export function paymentToReach(
   const factor = Math.abs(monthly) < 1e-9 ? months : (growth - 1) / monthly
   return Math.max(0, (missing / factor) * 12)
 }
+
+/** « mars 2033 », for a goal some years away. */
+export function monthIn(years: number): string {
+  const date = new Date()
+  // From the first: the 31st plus a month would skip one.
+  date.setDate(1)
+  date.setMonth(date.getMonth() + Math.ceil(years * 12))
+  return date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
+}

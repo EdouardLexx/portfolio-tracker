@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Transaction } from '../../types'
 import { formatNumber, formatRoundEUR, hiddenInput } from '../../utils/formatters'
-import { paymentToReach, yearsToReach } from '../../utils/goal'
+import { monthIn, paymentToReach, yearsToReach } from '../../utils/goal'
 import { parseDecimalInput } from '../../utils/input'
 import { wealthStats } from '../../utils/projection'
 import { Field } from '../ui/Form'
@@ -14,12 +14,6 @@ import { useCloseSheet } from '../ui/sheetContext'
 const DEFAULT_RATE = 0.04
 /** A few good years are not a promise: nothing above this is carried forward. */
 const MAX_RATE = 0.08
-
-function inYears(years: number): string {
-  const date = new Date()
-  date.setMonth(date.getMonth() + Math.ceil(years * 12))
-  return date.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })
-}
 
 /** A target, how far it is, and when the current pace gets there. */
 export function GoalCard({
@@ -76,7 +70,7 @@ export function GoalCard({
                   ? "Date estimée après un an d'historique"
                   : years == null
                     ? 'Hors de portée à ton rythme actuel'
-                    : `Vers ${inYears(years)} à ce rythme`}
+                    : `Vers ${monthIn(years)} à ce rythme`}
             </p>
           </div>
         </div>

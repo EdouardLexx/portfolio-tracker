@@ -24,7 +24,10 @@ Fonctionnalités réellement présentes :
   des totaux, symbole Yahoo corrigeable à la main (page Données) ;
 - courbe du patrimoine et répartition par classe d'actifs, séance du jour,
   versé et gagné séparés (`src/utils/strata.ts`, `today.ts`) ; carte des positions, frais,
-  objectif daté, projection à 10 ans ;
+  objectif daté, projection à 10 ans et simulateur (versement, rendement, durée) ;
+- bilan de chaque mois : versé, gagné, meilleur et moins bon titre (`src/utils/recap.ts`) ;
+- exposition réelle, fonds ouverts : pays, secteurs, devises, sociétés
+  (`src/utils/exposure.ts`, `marketIndexes.ts`) ;
 - thème clair/sombre ;
 - mode discret : masque montants et quantités, garde les pourcentages ;
 - emprunts (hors immobilier) : échéancier, capital restant dû, coût total,
@@ -191,6 +194,14 @@ affichés : vérifier avant de toucher.
   capital restant dû** ; les intérêts d'emprunt n'entrent pas dans le TWR.
   Pas de prêt immobilier tant que la valeur du bien n'est pas suivie.
 
+- **Exposition** : actions et fonds seulement. Secteurs et dix premières lignes
+  viennent de Yahoo ; les pays d'un fonds, de l'indice reconnu à son nom
+  (`src/utils/marketIndexes.ts`, table datée `WEIGHTS_AS_OF`, à rafraîchir depuis
+  les fiches MSCI et STOXX une ou deux fois par an). La devise est celle du pays de
+  l'entreprise, pas de la cotation. Ce qu'aucune source ne dit reste « Non détaillé ».
+- **Bilan du mois** : gagné = variation − versements nets ; le pourcentage d'un titre
+  se rapporte à sa valeur en début de mois plus les achats du mois.
+
 ## Coding conventions
 
 - Français pour l'interface et les messages utilisateur ; **anglais pour le
@@ -206,7 +217,7 @@ affichés : vérifier avant de toucher.
   lignes. Le détail s'ouvre dans un panneau (`Sheet`), il ne s'ajoute pas à la
   page. Listes en `Row`, cartes en `Section`, actions en `btn`.
 - Un accent bleu, et quatre couleurs, une par classe d'actifs (`src/utils/assetClass.ts`),
-  jamais attribuées par rang. Seule exception : le cercle de répartition par titre,
+  jamais attribuées par rang. Seules exceptions : les cercles par titre et d'exposition,
   dont les sept couleurs (`src/utils/shares.ts`) vont du plus gros au plus petit sur
   tout le portefeuille, quel que soit le compte affiché. Vert et rouge : gains et pertes seulement,
   toujours avec le signe (`formatSignedEUR`, `toneOf`).
