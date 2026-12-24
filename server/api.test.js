@@ -35,7 +35,7 @@ const yahoo = {
     return new Map(symbols.filter((s) => QUOTES[s]).map((s) => [s, QUOTES[s]]))
   }),
   search: vi.fn(async (q) => ({
-    quotes: { FR0000000001: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], ALPHA: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], 'Receipt Co': ['REC.IL', 'RECP.F', 'REC.BE', 'REC.MU', 'REC.F'].map((symbol) => ({ symbol })) }[q] ?? [],
+    quotes: { FR0000000001: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], ALPHA: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], 'Receipt Co': ['REC.IL', 'RECP.F', 'REC.BE', 'REC.MU'].map((symbol) => ({ symbol })) }[q] ?? [],
   })),
   chart: vi.fn(async (symbol) => ({
     LONDON: {
@@ -150,6 +150,7 @@ describe('/api/resolve', () => {
 })
 
 describe('/api/listing', () => {
+  // Frankfurt itself is not in the answer of the search, only Munich and Berlin.
   it('finds the same security in another currency, not its sister class', async () => {
     const { body } = await get('/api/listing?symbol=REC.IL&isin=US0000000003&currency=EUR')
     expect(body).toEqual({ isin: 'US0000000003', symbol: 'REC.F', currency: 'EUR', name: 'Receipt' })

@@ -9,6 +9,26 @@ const CACHE_MAX_ENTRIES = 5_000
 const QUOTE_BATCH = 50
 const RETRY_DELAYS = [500, 1500]
 
+/**
+ * Yahoo's search answers seven listings at most, not the same ones for each
+ * way of writing a name: asking for all of them finds more.
+ */
+function spellings(name) {
+  if (!name) return []
+  const bare = name
+    .replace(/[.,]/g, ' ')
+    .replace(/\b(company|co|corp|corporation|inc|ltd|limited|plc)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return [name, name.replace(/,/g, ''), name.replace(/[.,]/g, ''), bare]
+}
+
+/** German exchanges and Vienna share the root of a symbol: one gives the others. */
+function germanSiblings(symbol) {
+  const [, root] = /^([A-Z0-9]+)\.(?:F|DE|MU|DU|HA|HM|BE|SG|VI)$/.exec(symbol) ?? []
+  return root ? [`${root}.F`, `${root}.DE`] : []
+}
+
 /** Two exchanges never close together; two share classes differ by more. */
 const MAX_LISTING_GAP = 0.05
 /** A listing nobody trades any more keeps its last price for years. */
@@ -323,13 +343,14 @@ export function createApi(yahooFinance, { retryDelays = RETRY_DELAYS } = {}) {
     const reference = await priceInEUR(known)
     if (reference == null) return null
     // Funds of one family share a name and nearly a price: ISIN only for them.
-    const queries = [isin, ...(known.quoteType === 'EQUITY' ? [known.longName] : [])]
+    const queries = [isin, ...(known.quoteType === 'EQUITY' ? spellings(known.longName) : [])]
     const searches = await Promise.all(
       [...new Set(queries.filter(Boolean))].map((query) =>
         cached(`listings:${query}`, 24 * 3600_000, () => searchListings(query, 25))
       )
     )
-    const symbols = [...new Set(searches.flat().map((q) => q.symbol))].filter(
+    const listed = searches.flat().map((q) => q.symbol)
+    const symbols = [...new Set([...listed, ...listed.flatMap(germanSiblings)])].filter(
       (s) => s !== symbol && SYMBOL.test(s)
     )
     if (!symbols.length) return null
