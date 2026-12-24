@@ -61,7 +61,10 @@ Vérifié dans le code.
   (`src/utils/calculations.ts`).
 - TWR avec report des flux et des indices, plus diagnostics
   (`src/utils/performance.ts`).
-- TRI par bissection et projection à 10 ans (`src/utils/projection.ts`).
+- TRI par bissection et projection à 10 ans (`src/utils/projection.ts`), simulateur
+  de versement, rendement et durée.
+- Bilan mensuel (`src/utils/recap.ts`) et exposition réelle par pays, secteur, devise
+  et société (`src/utils/exposure.ts`).
 - Échéancier d'emprunt : échéances constantes ou in fine, différé partiel ou
   total, assurance, frais ; capital restant dû et coût total
   (`src/utils/loans.ts`). Validé sur cas publics et implémentation de référence.

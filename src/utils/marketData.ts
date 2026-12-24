@@ -3,6 +3,7 @@ import { SAVINGS_KINDS } from '../types'
 import {
   fetchFxRates,
   fetchHistory,
+  fetchListing,
   fetchQuotes,
   resolveCoins,
   resolveIsins,
@@ -80,7 +81,31 @@ export function watchlist(txs: Transaction[], symbols: SymbolMap): Watchlist {
   }
 }
 
-/** Looks up the symbols of the lines never seen before. */
+/**
+ * Lines that follow another exchange than the one they were bought on. DEGIRO
+ * writes the currency of that exchange; other brokers write euros whatever the
+ * market. A line without a suffix follows its main American listing, open as
+ * late as any European one: nothing to gain there.
+ */
+export function misplaced(
+  txs: Transaction[],
+  symbols: SymbolMap
+): { info: SymbolInfo; currency: string }[] {
+  const latest = new Map<string, Transaction>()
+  for (const tx of txs) {
+    if (tx.account !== 'degiro' || tx.quantity <= 0) continue
+    const seen = latest.get(tx.isin)
+    if (!seen || tx.date > seen.date) latest.set(tx.isin, tx)
+  }
+  return [...latest].flatMap(([isin, { currency }]) => {
+    const info = symbols[isin]
+    if (!info || info.manual || !info.currency || !info.symbol.includes('.')) return []
+    // Pence and pounds are one market.
+    return info.currency === currency || currency === 'GBX' ? [] : [{ info, currency }]
+  })
+}
+
+/** Looks up the symbols never seen before, and better ones for the misplaced. */
 export async function resolveMissing(
   txs: Transaction[],
   known: SymbolMap
@@ -102,7 +127,16 @@ export async function resolveMissing(
     if (!tx.symbol && !found.has(tx.isin)) names[tx.isin] = tx.productName
   }
   const byName = await resolveIsins(Object.keys(names), names)
-  return [...byIsin, ...byName, ...byTicker]
+  const resolved = [...byIsin, ...byName, ...byTicker]
+
+  const table = { ...Object.fromEntries(resolved.map((s) => [s.isin, s])), ...known }
+  const better = await Promise.all(
+    misplaced(txs, table).map(({ info, currency }) =>
+      // Missing from an older server: the listing found first still has a price.
+      fetchListing(info.isin, info.symbol, currency).catch(() => null)
+    )
+  )
+  return [...resolved, ...better.filter((s) => s !== null)]
 }
 
 /** Runs the tasks a few at a time: Yahoo turns away a burst. */

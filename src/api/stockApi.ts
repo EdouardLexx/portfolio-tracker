@@ -3,6 +3,7 @@ import type {
   HistoricalPrice,
   SymbolInfo,
   ChartRange,
+  FundProfile,
   InstrumentChart,
   InstrumentInfo,
 } from '../types'
@@ -40,10 +41,16 @@ async function getJson<T>(path: string, params: Record<string, string>, failure:
 
 /** The server takes at most a hundred items per request. */
 const CHUNK = 50
+/** Each profile costs the server a call of its own. */
+const PROFILE_CHUNK = 12
 
-async function inChunks<T>(items: string[], fetchSome: (some: string[]) => Promise<T>): Promise<T[]> {
+async function inChunks<T>(
+  items: string[],
+  fetchSome: (some: string[]) => Promise<T>,
+  size = CHUNK
+): Promise<T[]> {
   const chunks: string[][] = []
-  for (let i = 0; i < items.length; i += CHUNK) chunks.push(items.slice(i, i + CHUNK))
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size))
   return Promise.all(chunks.map(fetchSome))
 }
 
@@ -64,6 +71,15 @@ export async function resolveIsins(
     )
   })
   return found.flat()
+}
+
+/** The same security quoted in `currency`; null when none is sure enough. */
+export function fetchListing(
+  isin: string,
+  symbol: string,
+  currency: string
+): Promise<SymbolInfo | null> {
+  return getJson('listing', { isin, symbol, currency }, `Autre cotation introuvable pour ${symbol}`)
 }
 
 /** Coin tickers to their Yahoo listing; the answer is keyed `UNI-EUR`. */
@@ -93,6 +109,20 @@ export async function fetchQuotes(symbols: string[]): Promise<StockQuote[]> {
       { symbols: some.join(',') },
       'Récupération des cours impossible'
     )
+  )
+  return found.flat()
+}
+
+export async function fetchProfiles(symbols: string[]): Promise<FundProfile[]> {
+  const found = await inChunks(
+    symbols,
+    (some) =>
+      getJson<FundProfile[]>(
+        'profile',
+        { symbols: some.join(',') },
+        'Composition des fonds indisponible'
+      ),
+    PROFILE_CHUNK
   )
   return found.flat()
 }

@@ -3,6 +3,7 @@ import type { Loan, Position, Transaction } from '../types'
 import { DayCard } from '../components/home/DayCard'
 import { GoalCard } from '../components/home/GoalCard'
 import { ProjectionCard } from '../components/home/ProjectionCard'
+import { RecapCard } from '../components/home/RecapCard'
 import { SplitCard } from '../components/home/SplitCard'
 import { WealthCard } from '../components/home/WealthCard'
 import type { Page } from '../hooks/useRoute'
@@ -68,6 +69,9 @@ export function WealthPage({
     [loans]
   )
 
+  // Four cards two by two; without a session to tell, three in a row.
+  const half = `${day ? 'lg:col-span-3' : 'lg:col-span-2'} min-w-0 grid`
+
   return (
     <div className="grid lg:grid-cols-6 gap-4 lg:gap-5">
       <div className="lg:col-span-4 min-w-0 grid">
@@ -84,15 +88,24 @@ export function WealthPage({
         />
       </div>
       {day && (
-        <div className="lg:col-span-2 min-w-0 grid">
+        <div className={half}>
           <DayCard day={day} onSelect={onSelect} />
         </div>
       )}
-      <div className="lg:col-span-2 min-w-0 grid">
+      <div className={half}>
+        <RecapCard
+          transactions={counted}
+          positions={positions}
+          series={series}
+          market={market}
+          onSelect={onSelect}
+        />
+      </div>
+      <div className={half}>
         <GoalCard goal={goal} setGoal={setGoal} value={total} transactions={counted} />
       </div>
-      <div className="lg:col-span-2 min-w-0 grid">
-        <ProjectionCard transactions={counted} currentValue={total} />
+      <div className={half}>
+        <ProjectionCard transactions={counted} currentValue={total} goal={goal} />
       </div>
     </div>
   )

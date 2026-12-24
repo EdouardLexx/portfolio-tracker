@@ -6,7 +6,7 @@ import { toneOf } from '../../utils/tone'
 import { Monogram, Row } from '../ui/Row'
 import { Section } from '../ui/Section'
 
-/** What moved the portfolio in the last session: the three that count. */
+/** What moved the portfolio in the last session: three on a phone, five with room. */
 export function DayCard({
   day,
   onSelect,
@@ -23,15 +23,16 @@ export function DayCard({
         </span>
       }
     >
-      {day.moves.slice(0, 3).map(({ position, changeEUR, changePercent }) => (
-        <Row
-          key={position.key}
-          lead={<Monogram name={position.name} kind={classOf(position.account)} />}
-          title={position.name}
-          value={<span className={toneOf(changeEUR)}>{formatSignedEUR(changeEUR)}</span>}
-          valueNote={formatSignedPercent(changePercent)}
-          onClick={() => onSelect(position)}
-        />
+      {day.moves.slice(0, 5).map(({ position, changeEUR, changePercent }, i) => (
+        <div key={position.key} className={i > 2 ? 'hidden lg:block' : ''}>
+          <Row
+            lead={<Monogram name={position.name} kind={classOf(position.account)} />}
+            title={position.name}
+            value={<span className={toneOf(changeEUR)}>{formatSignedEUR(changeEUR)}</span>}
+            valueNote={formatSignedPercent(changePercent)}
+            onClick={() => onSelect(position)}
+          />
+        </div>
       ))}
     </Section>
   )

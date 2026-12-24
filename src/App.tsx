@@ -4,7 +4,8 @@ import { useDiscreet } from './hooks/useDiscreet'
 import { useGoal } from './hooks/useGoal'
 import { useRoute } from './hooks/useRoute'
 import { useTheme } from './hooks/useTheme'
-import { ACCOUNTS, SAVINGS_KINDS, type Position } from './types'
+import { ACCOUNTS, BROKER_KINDS, SAVINGS_KINDS, type Position } from './types'
+import { brokerCash } from './parsers/savingsManual'
 import { DataPage } from './pages/Data'
 import { GoldPage } from './pages/Gold'
 import { InvestmentsPage } from './pages/Investments'
@@ -135,6 +136,7 @@ export default function App() {
           savingsRate={p.savingsRate}
           addSavingsDeposit={p.addSavingsDeposit}
           addCashMovement={p.addCashMovement}
+          setBrokerCash={p.setBrokerCash}
           setSavingsBalance={p.setSavingsBalance}
           removeTransaction={p.removeTransaction}
         />
@@ -203,6 +205,12 @@ export default function App() {
           day={scopeDay}
           colors={colors}
           onSelect={open}
+          cash={
+            scope !== 'all' && BROKER_KINDS.includes(scope)
+              ? brokerCash(p.allTransactions, scope)
+              : null
+          }
+          setBrokerCash={p.setBrokerCash}
         />
       )
     }

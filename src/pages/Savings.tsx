@@ -2,7 +2,9 @@ import { useState } from 'react'
 import type { Transaction } from '../types'
 import type { ImportOutcome } from '../hooks/usePortfolio'
 import type { SavingsBalance } from '../parsers/savingsManual'
-import { isOpeningBalance, savingsBalance } from '../parsers/savingsManual'
+import { brokerCash, isOpeningBalance, savingsBalance } from '../parsers/savingsManual'
+import { BROKER_KINDS, CASH_SYMBOL } from '../types'
+import { BrokerCashRow, type SetBrokerCash } from '../components/BrokerCashSheet'
 import { MovementForm } from '../components/entry/MovementForm'
 import { Field } from '../components/ui/Form'
 import { Hero, Pill } from '../components/ui/Hero'
@@ -31,6 +33,7 @@ interface SavingsPageProps {
     kind?: 'deposit' | 'opening'
   ) => ImportOutcome
   addCashMovement: (date: string, amountEUR: number) => ImportOutcome
+  setBrokerCash: SetBrokerCash
   setSavingsBalance: (balanceEUR: number) => void
   removeTransaction: (id: string) => void
 }
@@ -43,6 +46,7 @@ export function SavingsPage({
   savingsRate,
   addSavingsDeposit,
   addCashMovement,
+  setBrokerCash,
   setSavingsBalance,
   removeTransaction,
 }: SavingsPageProps) {
@@ -52,8 +56,12 @@ export function SavingsPage({
   // needed when no statement has been imported.
   const fromStatement = rows.some((t) => t.interestEUR != null)
   const { interestEUR, balanceEUR } = savingsBalance(rows, savings)
-  const moves = transactions.filter((t) => t.account === 'cash')
+  const moves = transactions.filter((t) => t.symbol === CASH_SYMBOL)
   const cash = moves.reduce((s, t) => s + t.amountEUR, 0)
+  const brokers = BROKER_KINDS.map((kind) => brokerCash(transactions, kind)).filter(
+    (b) => b.balanceEUR != null
+  )
+  const waiting = brokers.reduce((s, b) => s + (b.balanceEUR ?? 0), 0)
   const close = () => setPanel(null)
 
   const action = (id: Panel, label: string, icon: 'add' | 'minus' | 'refresh') => (
@@ -66,7 +74,7 @@ export function SavingsPage({
   return (
     <>
       <div className="px-1 pt-1 mb-5">
-        <Hero label="Épargne" value={balanceEUR + cash}>
+        <Hero label="Épargne" value={balanceEUR + cash + waiting}>
           {Math.abs(interestEUR) >= 0.005 && (
             <>
               <Pill tone={interestEUR}>{formatSignedEUR(interestEUR)}</Pill>
@@ -160,6 +168,15 @@ export function SavingsPage({
             </div>
           )}
         </section>
+
+        {brokers.length > 0 && (
+          <section className="card">
+            <h2 className="card-title mb-1">Espèces chez tes courtiers</h2>
+            {brokers.map((b) => (
+              <BrokerCashRow key={b.broker} title={b.label} cash={b} setBrokerCash={setBrokerCash} />
+            ))}
+          </section>
+        )}
       </div>
 
       {(panel === 'savings-in' || panel === 'savings-out') && (

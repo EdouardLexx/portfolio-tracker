@@ -128,6 +128,7 @@ Sources reconnues :
 | Livret A | CSV | export « opérations » Boursorama du livret | seules les opérations du Livret A sont prises ; elles remplacent les saisies de la même période |
 | Or physique | saisie manuelle | onglet **Or** : pièce, date, nombre, prix payé | Vreneli, Napoléon, Krugerrand |
 | Cash (billets) | saisie manuelle | onglet **Épargne** → Cash | |
+| Espèces chez un courtier | saisie manuelle | onglet **Placements**, compte du courtier → Espèces | à recopier après une opération |
 | Emprunts | saisie manuelle | onglet **Emprunts** | hors prêts immobiliers et remboursements anticipés |
 
 Le format est reconnu au contenu du fichier, pas à son nom. La même liste
@@ -138,9 +139,12 @@ figure dans l'application, page **Données**.
 - **Patrimoine** — le total et sa courbe : un doigt ou la souris lit n'importe
   quel jour, et la période choisie sépare ce qui a été gagné de ce qui a été
   versé. En dessous, la répartition, les mouvements du jour, un objectif avec sa
-  date estimée et la projection à dix ans (« Détails » pour changer le rendement).
+  date estimée et la projection à dix ans (« Et si je versais plus ? » pour changer le
+  versement, le rendement ou la durée, et voir la courbe répondre), et le bilan de chaque
+  mois : versé, gagné, meilleur et moins bon titre.
 - **Placements** — la part de chaque titre, en cercle avec les pourcentages ou en
-  carte à l'échelle colorée par le gain, la liste des titres, la performance face au S&P 500 et au Nasdaq 100, la répartition
+  carte à l'échelle colorée par le gain, ton exposition réelle une fois les fonds ouverts (pays, secteurs, devises,
+  sociétés), la liste des titres, la performance face au S&P 500 et au Nasdaq 100, la répartition
   par compte et les frais. Un appui sur un titre ouvre sa **fiche** : cours sur
   huit périodes, achats et ventes sur la courbe, position, opérations et chiffres
   du jour.

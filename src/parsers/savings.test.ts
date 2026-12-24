@@ -2,14 +2,18 @@ import { describe, expect, it } from 'vitest'
 import type { Transaction } from '../types'
 import { goldHistory, coinValueEUR } from './goldManual'
 import {
+  brokerCash,
+  brokerCashMovement,
+  buildCashMovement,
   buildSavingsDeposit,
+  cashQuotes,
   replaceTypedSavings,
   savingsBalance,
   typeBalance,
   typedInterest,
 } from './savingsManual'
 import { mergeTransactions } from './shared'
-import { days } from '../test/factory'
+import { days, tx } from '../test/factory'
 
 const bank = (date: string, amountEUR: number, interest = false): Transaction => ({
   ...buildSavingsDeposit(date, interest ? 0 : amountEUR),
@@ -92,6 +96,37 @@ describe('a balance copied from the bank', () => {
   it('gives the wealth curve its interest', () => {
     expect(typedInterest([opening], typed)).toMatchObject({ date: '2025-06-01', amountEUR: 0, interestEUR: 100 })
     expect(typedInterest([opening, bank('2025-12-31', 80, true)], typed)).toBeNull()
+  })
+})
+
+describe('cash waiting at a broker', () => {
+  const set = (rows: Transaction[], value: number, date: string) => {
+    const move = brokerCashMovement(rows, 'degiro', value, date)
+    return move ? [...rows, move] : rows
+  }
+
+  it('follows the balance typed, whatever it was', () => {
+    let rows = set([buildCashMovement('2025-01-01', 40)], 500, '2025-01-02')
+    rows = set(rows, 120.5, '2025-02-03')
+    expect(rows.map((t) => t.amountEUR)).toEqual([40, 500, -379.5])
+    expect(brokerCash(rows, 'degiro')).toMatchObject({ balanceEUR: 120.5, date: '2025-02-03', label: 'DEGIRO' })
+    expect(brokerCash(rows, 'pea').balanceEUR).toBeNull()
+    expect(set(rows, 120.5, '2025-03-01')).toBe(rows)
+  })
+
+  it('stays apart from the notes held', () => {
+    const rows = set([buildCashMovement('2025-01-01', 40)], 500, '2025-01-02')
+    const total = (symbol: string) => {
+      const q = cashQuotes(rows).find((x) => x.symbol === symbol)!
+      return q.price * rows.filter((t) => t.symbol === symbol).length
+    }
+    expect([total('CASH'), total('CASH-degiro')]).toEqual([40, 500])
+  })
+
+  it('says when a trade came after it', () => {
+    const rows = set([], 500, '2025-01-02')
+    expect(brokerCash([...rows, tx({ account: 'degiro', date: '2025-01-02' })], 'degiro').stale).toBe(false)
+    expect(brokerCash([...rows, tx({ account: 'degiro', date: '2025-01-03' })], 'degiro').stale).toBe(true)
   })
 })
 

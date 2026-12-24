@@ -1,5 +1,12 @@
-import type { Transaction, StockQuote } from '../types'
-import { SAVINGS_SYMBOL, CASH_SYMBOL, MANUAL_SOURCE, OPENING_SOURCE } from '../types'
+import type { AccountKind, Transaction, StockQuote } from '../types'
+import {
+  ACCOUNTS,
+  CASH_SYMBOL,
+  MANUAL_SOURCE,
+  OPENING_SOURCE,
+  SAVINGS_SYMBOL,
+  brokerCashSymbol,
+} from '../types'
 import { makeTransactionId } from './shared'
 import { toLocalISODate } from '../utils/dates'
 
@@ -210,21 +217,28 @@ export function savingsQuote(
 }
 
 
+interface CashPot {
+  symbol: string
+  name: string
+}
+const NOTES: CashPot = { symbol: CASH_SYMBOL, name: 'Cash (billets)' }
+
 /**
  * Cash in hand. No interest and no market price: the amount held is exactly
  * what was put in, so value and cost basis are the same figure.
  */
 export function buildCashMovement(
   date: string,
-  amountEUR: number
+  amountEUR: number,
+  { symbol, name }: CashPot = NOTES
 ): Transaction {
   return {
     id: makeTransactionId({
       account: 'cash',
-      orderRef: `${CASH_SYMBOL}-${date}`,
+      orderRef: `${symbol}-${date}`,
       date,
       time: '00:00:00',
-      isin: CASH_SYMBOL,
+      isin: symbol,
       quantity: amountEUR,
       price: 1,
       amountEUR,
@@ -233,8 +247,8 @@ export function buildCashMovement(
     date,
     time: '00:00:00',
     isin: '',
-    symbol: CASH_SYMBOL,
-    productName: 'Cash (billets)',
+    symbol,
+    productName: name,
     quantity: 1,
     price: amountEUR,
     currency: 'EUR',
@@ -243,19 +257,72 @@ export function buildCashMovement(
     brokerFeesEUR: 0,
     fxFeesEUR: 0,
     feesEUR: 0,
-    orderRef: `${CASH_SYMBOL}-${date}-${amountEUR}`,
+    orderRef: `${symbol}-${date}-${amountEUR}`,
     source: MANUAL_SOURCE,
   }
 }
 
-export function cashQuote(balanceEUR: number, moveCount: number): StockQuote {
-  return {
-    symbol: CASH_SYMBOL,
-    price: moveCount > 0 ? balanceEUR / moveCount : balanceEUR,
+/** One quote for each pot of cash: the notes, and each broker's. */
+export function cashQuotes(transactions: Transaction[]): StockQuote[] {
+  const pots = new Map<string, Transaction[]>()
+  for (const tx of transactions) {
+    if (tx.account !== 'cash') continue
+    const symbol = tx.symbol ?? CASH_SYMBOL
+    pots.set(symbol, [...(pots.get(symbol) ?? []), tx])
+  }
+  return [...pots].map(([symbol, moves]) => ({
+    symbol,
+    price: paidIn(moves) / moves.length,
     currency: 'EUR',
     change: 0,
     changePercent: 0,
     marketCap: 0,
-    name: 'Cash (billets)',
+    name: moves[0].productName,
+  }))
+}
+
+export interface BrokerCash {
+  broker: AccountKind
+  label: string
+  /** Null when never typed. */
+  balanceEUR: number | null
+  /** Day of the last change. */
+  date: string | null
+  /** Bought or sold since: the balance has moved, and only the broker knows. */
+  stale: boolean
+}
+
+const brokerLabel = (broker: AccountKind) =>
+  ACCOUNTS.find((a) => a.kind === broker)?.shortLabel ?? broker
+
+export function brokerCash(transactions: Transaction[], broker: AccountKind): BrokerCash {
+  const moves = transactions.filter((t) => t.symbol === brokerCashSymbol(broker))
+  const date = moves.map((t) => t.date).sort().pop() ?? null
+  return {
+    broker,
+    label: brokerLabel(broker),
+    balanceEUR: moves.length ? Math.round(paidIn(moves) * 100) / 100 : null,
+    date,
+    stale: !!date && transactions.some((t) => t.account === broker && t.date > date),
   }
+}
+
+/**
+ * The movement that brings a broker's cash to the balance typed: money used
+ * for a purchase leaves the cash as it enters the shares, so a new balance
+ * never reads as a gain or a loss. Null when nothing changed.
+ */
+export function brokerCashMovement(
+  transactions: Transaction[],
+  broker: AccountKind,
+  balanceEUR: number,
+  date = toLocalISODate(new Date())
+): Transaction | null {
+  const now = brokerCash(transactions, broker).balanceEUR
+  const change = Math.round((balanceEUR - (now ?? 0)) * 100) / 100
+  if (!change && now != null) return null
+  return buildCashMovement(date, change, {
+    symbol: brokerCashSymbol(broker),
+    name: `Espèces ${brokerLabel(broker)}`,
+  })
 }

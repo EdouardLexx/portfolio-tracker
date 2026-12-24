@@ -242,7 +242,10 @@ const sum = <T>(list: T[], pick: (item: T) => number) =>
 
 /** Transactions of the lines that can be valued, sold ones included. */
 export function withoutUnpriced(txs: Transaction[], positions: Position[]): Transaction[] {
-  const unpriced = new Set(positions.filter((p) => !p.priced).map((p) => p.key))
+  // An emptied pot of cash is worth nothing, which is not the same as unknown.
+  const unpriced = new Set(
+    positions.filter((p) => !p.priced && !SAVINGS_KINDS.includes(p.account)).map((p) => p.key)
+  )
   return unpriced.size ? txs.filter((tx) => !unpriced.has(positionKey(tx))) : txs
 }
 

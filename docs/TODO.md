@@ -45,15 +45,9 @@ réalisée nette de frais, comptée dans le gain). Restent :
 
 ## 🟡 Medium
 
-### Choisir la cotation de la place d'exécution
-*Bug — affichage.*
-Un ETF irlandais acheté en euros à Amsterdam (place `XAMS`) peut être résolu
-vers sa cotation londonienne en dollars (suffixe `.L`). La valeur reste juste
-(même fonds, converti), mais le PRU s'affiche en dollars avec le montant en
-euros. Le CSV DEGIRO donne la place d'exécution : s'en servir pour préférer la
-bonne cotation (`XAMS` → `.AS`, `XPAR` → `.PA`…).
-Fichiers : `server/api.js` (`/api/resolve`, fonction `score`),
-`src/parsers/degiroCsv.ts`.
+### Rafraîchir les pays des indices
+*Entretien.* `src/utils/marketIndexes.ts` porte des poids datés (`WEIGHTS_AS_OF`). À
+relire une ou deux fois par an sur les fiches MSCI et STOXX.
 
 ### Vérifier sur de vrais fichiers
 *Vérification.* Trois lectures n'ont été testées que sur des fichiers inventés :

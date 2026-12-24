@@ -45,6 +45,29 @@ describe('resolveMissing', () => {
     expect(mocked.resolveIsins).toHaveBeenNthCalledWith(2, ['FR0000000002'], { FR0000000002: 'INCONNU' })
   })
 
+  it('moves a DEGIRO line to the exchange it was bought on', async () => {
+    const london = symbols({ symbol: 'FIC.L', currency: 'USD' })
+    const german = { isin: ISIN, symbol: 'FIC.F', currency: 'EUR', name: 'Fictif' }
+    mocked.fetchListing.mockResolvedValue(german)
+    const bought = tx({ account: 'degiro', currency: 'EUR' })
+    expect(await resolveMissing([bought], london)).toEqual([german])
+    expect(mocked.fetchListing).toHaveBeenCalledWith(ISIN, 'FIC.L', 'EUR')
+    // Chosen by hand, already right, American, or bought elsewhere: left alone.
+    const calls = mocked.fetchListing.mock.calls.length
+    await resolveMissing([bought], symbols({ symbol: 'FIC.L', currency: 'USD', manual: true }))
+    await resolveMissing([bought], symbols())
+    await resolveMissing([bought], symbols({ symbol: 'FIC', currency: 'USD' }))
+    await resolveMissing([tx({ account: 'traderepublic' })], london)
+    expect(mocked.fetchListing.mock.calls).toHaveLength(calls)
+  })
+
+  it('keeps the first listing when no other is sure', async () => {
+    mocked.fetchListing.mockRejectedValueOnce(new Error('404')).mockResolvedValue(null)
+    const london = symbols({ symbol: 'FIC.L', currency: 'USD' })
+    expect(await resolveMissing([tx({ account: 'degiro' })], london)).toEqual([])
+    expect(await resolveMissing([tx({ account: 'degiro' })], london)).toEqual([])
+  })
+
   it('looks coins up by ticker, and lives without an answer', async () => {
     mocked.resolveCoins.mockRejectedValue(new Error('404'))
     const coin = tx({ account: 'ledger', isin: '', symbol: 'UNI-EUR' })

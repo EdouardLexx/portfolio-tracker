@@ -55,6 +55,8 @@ requête (400 au-delà). Une panne en amont (Yahoo, Caisse des Dépôts) répond
 | `GET /api/fx` | taux, unités par 1 EUR | 60 s | oui |
 | `GET /api/livret-a` | taux du Livret A (Caisse des Dépôts) | 24 h | oui |
 | `GET /api/instrument` | fiche d'un titre : cours, variation, ouverture, haut/bas, capitalisation, PER, dividende, 52 semaines, après-clôture | 60 s (cache des cours) | oui |
+| `GET /api/listing` | le même titre coté dans une autre devise, ou `null` au moindre doute | 24 h | oui |
+| `GET /api/profile` | pays et secteur d'une société ; secteurs et dix premières lignes d'un fonds ; 12 symboles au plus | 24 h | oui |
 | `GET /api/chart` | courbe d'un titre sur une période (`1d` à `max`) | 1 min à 6 h selon la période | oui |
 
 **Résolution d'un ISIN** (`/api/resolve`) en trois niveaux :
@@ -66,6 +68,12 @@ requête (400 au-delà). Une panne en amont (Yahoo, Caisse des Dépôts) répond
    signale « à vérifier ».
 Les candidats sont classés par `score()` : actions/ETF favorisés, fonds pénalisés,
 `.PA` privilégié pour les ISIN français.
+
+**Bonne place de cotation** (`/api/listing`) : l'ISIN peut mener à une cotation
+étrangère qui ferme plus tôt (Londres en dollars pour un certificat acheté en euros en
+Allemagne). `misplaced` (`marketData.ts`) repère ces lignes DEGIRO à la devise d'achat ;
+le serveur cherche les autres cotations du titre et ne retient que celle dont le prix en
+euros est à moins de 5 % et coté depuis moins de quatre jours. Un symbole choisi à la main n'est jamais remplacé.
 
 **Taux du Livret A** : jeu `flux-et-taux-la-ldds-lep` de la Caisse des Dépôts,
 champ `tla_tldds_percent`, enregistrement le plus récent.
@@ -256,6 +264,18 @@ quotidienne > 12 points) et `pointCount`. Un portefeuille sain affiche des zéro
 
 **Garde connue** : un rendement quotidien `<= 0` est ignoré plutôt que chaîné.
 
+### `exposure.ts`, `marketIndexes.ts`
+Ouvre chaque fonds et ajoute son contenu aux actions détenues en direct. Les
+profils viennent de `/api/profile` (`useProfiles`). Yahoo ne donne pas les pays d'un
+fonds : `indexOf` reconnaît l'indice à son nom et rend sa répartition publiée. Un
+fonds sans lignes publiées (à réplication synthétique) emprunte celles d'un fonds sur le même indice
+(`proxy`). Une société est reconnue à son nom (`companyId`), seule chose commune à ses
+cotations.
+
+### `recap.ts`
+`monthTotals` : versé et gagné par mois, lus dans la courbe du patrimoine.
+`monthLines` : gain de chaque titre sur un mois, ventes comprises.
+
 ### `projection.ts`
 
 - `annualisedReturn(flows, currentValue)` — TRI résolu par **bissection**
@@ -399,7 +419,7 @@ de nouveau est à coter, cours du jour toutes les 5 minutes à l'écran) et
 - `summary`, `history`, `spHistory`, `ndxHistory`, `fxHistory`, `rates`,
   `symbols`, `imports`, `accountsPresent`, `unresolvedIsins` ;
 - actions : `importFiles`, `addGoldEntry`, `addSavingsDeposit`,
-  `addCashMovement`, `setSavingsBalance`, `removeTransaction`,
+  `addCashMovement`, `setBrokerCash`, `setSavingsBalance`, `removeTransaction`,
   `removeTransactionsAt`, `setLineSymbol`, `exportBackup`, `restoreBackup`,
   `resetData` ; `prices` (heure, erreur, titres sans cours, `refresh`).
 
@@ -418,7 +438,7 @@ dépassé par un plus récent, pour qu'une réponse lente n'écrase pas des donn
 
 **Cotations synthétiques** : or, Livret A et cash n'ont pas de cours de marché.
 Leurs `StockQuote` sont fabriquées dans le hook (`goldQuotes`, `savingsQuote`,
-`cashQuote`) et injectées dans le tableau passé à `buildPositions`, si bien que
+`cashQuotes`) et injectées dans le tableau passé à `buildPositions`, si bien que
 le reste du code les traite comme n'importe quelle ligne. Le solde du Livret A
 vient de `savingsBalance` (`savingsManual.ts`), partagé avec la page Épargne :
 intérêts d'un relevé importé, sinon solde saisi plus ce qui a bougé depuis, sinon
@@ -442,7 +462,7 @@ après le rendu et la page s'afficherait une fois avec l'état précédent.
 
 | Page | Fichier | Contenu |
 |---|---|---|
-| Patrimoine | `src/pages/Wealth.tsx` | total et courbe, répartition, séance du jour, objectif, projection ; avec un emprunt, patrimoine net |
+| Patrimoine | `src/pages/Wealth.tsx` | total et courbe, répartition, séance du jour, bilan du mois, objectif, projection et simulateur ; avec un emprunt, patrimoine net |
 | Placements | `src/pages/Investments.tsx` | titres en liste ou en carte, performance face aux indices, comptes, frais |
 | Or | `src/pages/Gold.tsx` | cours de l'or, saisie d'achats, lignes enregistrées |
 | Épargne | `src/pages/Savings.tsx` | Livret A et cash : soldes, saisie, mouvements |
