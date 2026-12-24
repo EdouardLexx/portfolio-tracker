@@ -23,7 +23,7 @@ export const ACCOUNTS: AccountMeta[] = [
   { kind: 'ledger', label: 'Crypto (Ledger)', shortLabel: 'Ledger' },
   { kind: 'gold', label: 'Or physique', shortLabel: 'Or' },
   { kind: 'savings', label: 'Livret A', shortLabel: 'Livret A' },
-  { kind: 'cash', label: 'Cash (billets)', shortLabel: 'Cash' },
+  { kind: 'cash', label: 'Cash', shortLabel: 'Cash' },
 ]
 
 /** Accounts that are savings rather than investments. */
@@ -32,6 +32,9 @@ export const SAVINGS_KINDS: AccountKind[] = ['savings', 'cash']
 /** Manually tracked savings accounts. */
 export const SAVINGS_SYMBOL = 'LIVRET-A'
 export const CASH_SYMBOL = 'CASH'
+/** Money waiting at a broker: one symbol each, `CASH-degiro`. Never rename. */
+export const BROKER_KINDS: AccountKind[] = ['pea', 'degiro', 'traderepublic', 'boursorama']
+export const brokerCashSymbol = (broker: AccountKind) => `${CASH_SYMBOL}-${broker}`
 
 /** `source` of the line holding a savings balance reached before tracking began. */
 export const OPENING_SOURCE = 'Solde de départ'

@@ -73,6 +73,15 @@ export async function resolveIsins(
   return found.flat()
 }
 
+/** The same security quoted in `currency`; null when none is sure enough. */
+export function fetchListing(
+  isin: string,
+  symbol: string,
+  currency: string
+): Promise<SymbolInfo | null> {
+  return getJson('listing', { isin, symbol, currency }, `Autre cotation introuvable pour ${symbol}`)
+}
+
 /** Coin tickers to their Yahoo listing; the answer is keyed `UNI-EUR`. */
 export async function resolveCoins(tickers: string[]): Promise<SymbolInfo[]> {
   const found = await inChunks(tickers, (some) =>

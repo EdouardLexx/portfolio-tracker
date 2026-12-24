@@ -68,8 +68,10 @@ export function useMarketData(
         if (!current()) return
         if (found.length) {
           table = commitSymbols((stored) => ({
-            ...Object.fromEntries(found.map((s) => [s.isin, s])),
             ...stored,
+            ...Object.fromEntries(
+              found.filter((s) => !stored[s.isin]?.manual).map((s) => [s.isin, s])
+            ),
           }))
         }
       } catch (err) {

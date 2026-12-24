@@ -20,6 +20,7 @@ const SHARED_CACHE = {
   '/api/instrument': 60,
   '/api/livret-a': 86_400,
   '/api/profile': 86_400,
+  '/api/listing': 86_400,
 }
 
 /** A page load asks for some fifty answers: this leaves room for many. */

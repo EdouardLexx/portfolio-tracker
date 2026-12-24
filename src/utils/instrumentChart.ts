@@ -1,9 +1,14 @@
 import type { ChartRange, InstrumentChart, InstrumentInfo } from '../types'
-import { CASH_SYMBOL, COIN_SPECS, SAVINGS_SYMBOL } from '../types'
+import { BROKER_KINDS, CASH_SYMBOL, COIN_SPECS, SAVINGS_SYMBOL, brokerCashSymbol } from '../types'
 
 // Gold coins, the Livret A and cash are priced by the app itself: Yahoo has
 // no chart for them.
-const SYNTHETIC = new Set([SAVINGS_SYMBOL, CASH_SYMBOL, ...COIN_SPECS.map((c) => c.id)])
+const SYNTHETIC = new Set([
+  SAVINGS_SYMBOL,
+  CASH_SYMBOL,
+  ...BROKER_KINDS.map(brokerCashSymbol),
+  ...COIN_SPECS.map((c) => c.id),
+])
 
 export function hasMarketChart(ticker: string | undefined): ticker is string {
   return !!ticker && !SYNTHETIC.has(ticker)

@@ -9,6 +9,11 @@ const CACHE_MAX_ENTRIES = 5_000
 const QUOTE_BATCH = 50
 const RETRY_DELAYS = [500, 1500]
 
+/** Two exchanges never close together; two share classes differ by more. */
+const MAX_LISTING_GAP = 0.05
+/** A listing nobody trades any more keeps its last price for years. */
+const MAX_LISTING_LAG = 4 * 24 * 3600_000
+
 /** Each one is a call of its own to Yahoo, unlike quotes. */
 const MAX_PROFILES_PER_REQUEST = 12
 
@@ -304,8 +309,46 @@ export function createApi(yahooFinance, { retryDelays = RETRY_DELAYS } = {}) {
     }
   }
 
-  async function searchListings(query) {
-    const found = await yahooFinance.search(query, { quotesCount: 10 }, { validateResult: false })
+  /** Price of a quote in euros, null without a rate. */
+  async function priceInEUR(q) {
+    const price = inMajorUnit(q.regularMarketPrice, q.currency)
+    const currency = majorCurrency(q.currency)
+    if (!(price > 0)) return null
+    if (currency === 'EUR') return price
+    const rate = (await getQuote(`EUR${currency}=X`))?.regularMarketPrice
+    return rate > 0 ? price / rate : null
+  }
+
+  async function sameSecurity(symbol, known, isin, currency) {
+    const reference = await priceInEUR(known)
+    if (reference == null) return null
+    // Funds of one family share a name and nearly a price: ISIN only for them.
+    const queries = [isin, ...(known.quoteType === 'EQUITY' ? [known.longName] : [])]
+    const searches = await Promise.all(
+      [...new Set(queries.filter(Boolean))].map((query) =>
+        cached(`listings:${query}`, 24 * 3600_000, () => searchListings(query, 25))
+      )
+    )
+    const symbols = [...new Set(searches.flat().map((q) => q.symbol))].filter(
+      (s) => s !== symbol && SYMBOL.test(s)
+    )
+    if (!symbols.length) return null
+    const { quotes } = await getQuotes(symbols)
+
+    const traded = (q) => new Date(toIso(q.regularMarketTime) ?? 0).getTime()
+    const fits = []
+    for (const [s, q] of quotes) {
+      if (!q || majorCurrency(q.currency) !== currency) continue
+      if (traded(known) - traded(q) > MAX_LISTING_LAG) continue
+      const price = await priceInEUR(q)
+      if (price == null || Math.abs(price / reference - 1) > MAX_LISTING_GAP) continue
+      fits.push({ symbol: s, volume: q.averageDailyVolume3Month ?? 0 })
+    }
+    return fits.sort((a, b) => b.volume - a.volume)[0]?.symbol ?? null
+  }
+
+  async function searchListings(query, quotesCount = 10) {
+    const found = await yahooFinance.search(query, { quotesCount }, { validateResult: false })
     return (found.quotes || []).filter((q) => q.symbol && !q.symbol.includes('='))
   }
 
@@ -355,6 +398,34 @@ export function createApi(yahooFinance, { retryDelays = RETRY_DELAYS } = {}) {
       res.json(results.map((r) => (r.status === 'fulfilled' ? r.value : null)).filter(Boolean))
     } catch (err) {
       fail(res, 'ISINs', err)
+    }
+  })
+
+  /**
+   * The same security on an exchange that quotes it in `currency`, when the
+   * listing found for an ISIN is in another one: bought in euros in Germany, a
+   * receipt also listed in London in dollars would otherwise follow London,
+   * which closes hours earlier. Yahoo gives the ISIN of no listing, and a name
+   * is shared by several share classes: only a listing priced as the known one
+   * is taken. Null rather than a doubt.
+   */
+  app.get('/api/listing', async (req, res) => {
+    try {
+      const [symbol] = listParam(req.query.symbol, SYMBOL)
+      const [isin] = listParam(req.query.isin, ISIN)
+      const [currency] = listParam(req.query.currency, CURRENCY)
+      if (!symbol || !currency) return res.status(400).json({ error: 'symbole ou devise manquant' })
+
+      const known = await getQuote(symbol)
+      const found = known && (await sameSecurity(symbol, known, isin, currency))
+      if (!found) {
+        // The two prices may only be apart for the evening: ask again later.
+        partial(res)
+        return res.json(null)
+      }
+      res.json(await describe(isin ?? '', found))
+    } catch (err) {
+      fail(res, 'listing', err)
     }
   })
 

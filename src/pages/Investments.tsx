@@ -8,6 +8,8 @@ import type {
 } from '../types'
 import { ACCOUNTS } from '../types'
 import type { Scope } from '../hooks/usePortfolio'
+import type { BrokerCash } from '../parsers/savingsManual'
+import { BrokerCashRow, type SetBrokerCash } from '../components/BrokerCashSheet'
 import { ExposureCard } from '../components/placements/ExposureCard'
 import { FeesSheet } from '../components/placements/FeesSheet'
 import { PerformanceCard } from '../components/placements/PerformanceCard'
@@ -37,6 +39,9 @@ interface InvestmentsPageProps {
   /** Colour of each line on the ring of shares. */
   colors: Map<string, string>
   onSelect: (position: Position) => void
+  /** Money waiting at the broker on screen; null for a view without one. */
+  cash: BrokerCash | null
+  setBrokerCash: SetBrokerCash
 }
 
 export function InvestmentsPage({
@@ -52,6 +57,8 @@ export function InvestmentsPage({
   day,
   colors,
   onSelect,
+  cash,
+  setBrokerCash,
 }: InvestmentsPageProps) {
   const [fees, setFees] = useState(false)
   const dayPercent = useMemo(
@@ -134,6 +141,18 @@ export function InvestmentsPage({
             spHistory={spHistory}
             ndxHistory={ndxHistory}
           />
+          {cash && (
+            <Section>
+              <BrokerCashRow key={cash.broker} title="Espèces" cash={cash} setBrokerCash={setBrokerCash} />
+              {cash.balanceEUR != null && (
+                <Row
+                  title="Total du compte"
+                  note="Titres et espèces"
+                  value={formatEUR(summary.totalValueEUR + cash.balanceEUR)}
+                />
+              )}
+            </Section>
+          )}
           {scope === 'all' && accounts.length > 1 && (
             <Section title="Par compte">
               {accounts.map((a) => {

@@ -886,6 +886,24 @@ La table vieillit : la date est affichée, et elle se met à jour une ou deux fo
 an. Une variante (sectorielle, petites valeurs, hors États-Unis…) n'est jamais prise
 pour l'indice entier.
 
+## Espèces chez un courtier : un solde recopié
+
+### Decision
+Le solde en espèces d'un courtier se saisit à la main. Il est gardé en mouvements de
+compte `cash`, sous un symbole par courtier (`CASH-degiro`), compté dans l'Épargne et
+affiché à côté des titres du compte.
+
+### Reason
+L'export des transactions ne le contient pas. Noter l'écart comme un mouvement garde le
+gain juste : l'argent d'un achat quitte les espèces quand il entre dans les titres.
+
+### Alternatives
+Un nouveau type de compte : un format de sauvegarde à faire évoluer. Déduire le solde des
+opérations : les virements et dividendes manquent au fichier.
+
+### Consequence
+Le solde vieillit : l'application le dit dès qu'une opération est plus récente.
+
 ## Pas de correspondances de titres écrites dans le code
 
 ### Decision

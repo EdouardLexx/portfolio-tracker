@@ -128,6 +128,7 @@ Sources reconnues :
 | Livret A | CSV | export « opérations » Boursorama du livret | seules les opérations du Livret A sont prises ; elles remplacent les saisies de la même période |
 | Or physique | saisie manuelle | onglet **Or** : pièce, date, nombre, prix payé | Vreneli, Napoléon, Krugerrand |
 | Cash (billets) | saisie manuelle | onglet **Épargne** → Cash | |
+| Espèces chez un courtier | saisie manuelle | onglet **Placements**, compte du courtier → Espèces | à recopier après une opération |
 | Emprunts | saisie manuelle | onglet **Emprunts** | hors prêts immobiliers et remboursements anticipés |
 
 Le format est reconnu au contenu du fichier, pas à son nom. La même liste

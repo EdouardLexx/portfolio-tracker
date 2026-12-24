@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApi } from './api.js'
 
+const at = (iso) => new Date(iso)
+
 // Invented instruments, except where a public listing is the point of the test.
 const QUOTES = {
   'AAA.PA': { currency: 'EUR', regularMarketPrice: 130, shortName: 'Alpha' },
@@ -12,6 +14,13 @@ const QUOTES = {
     regularMarketTime: 1_750_000_000,
     shortName: 'Pence plc',
   },
+  // One receipt in London and Frankfurt, its other share class, a dead listing.
+  'REC.IL': { currency: 'USD', regularMarketPrice: 110, longName: 'Receipt Co', quoteType: 'EQUITY', regularMarketTime: at('2026-06-10T15:30:00Z') },
+  'REC.F': { currency: 'EUR', regularMarketPrice: 102, shortName: 'Receipt', regularMarketTime: at('2026-06-10T19:50:00Z'), averageDailyVolume3Month: 9 },
+  'REC.MU': { currency: 'EUR', regularMarketPrice: 101, regularMarketTime: at('2026-06-10T19:50:00Z'), averageDailyVolume3Month: 1 },
+  'RECP.F': { currency: 'EUR', regularMarketPrice: 118, regularMarketTime: at('2026-06-10T19:50:00Z'), averageDailyVolume3Month: 99 },
+  'REC.BE': { currency: 'EUR', regularMarketPrice: 100, regularMarketTime: at('2022-06-10T19:50:00Z'), averageDailyVolume3Month: 99 },
+  'EURUSD=X': { currency: 'USD', regularMarketPrice: 1.1 },
   'EURGBP=X': { currency: 'GBP', regularMarketPrice: 0.84 },
   'BTC-EUR': { currency: 'EUR', regularMarketPrice: 50_000, shortName: 'Bitcoin EUR' },
   'UNI7083-EUR': { currency: 'EUR', regularMarketPrice: 4, shortName: 'Uniswap EUR' },
@@ -20,14 +29,13 @@ const QUOTES = {
   'SUI20947-EUR': { currency: 'EUR', regularMarketPrice: 9, shortName: 'Something Else EUR' },
 }
 
-const at = (iso) => new Date(iso)
 const yahoo = {
   quote: vi.fn(async (symbols) => {
     if (symbols.includes('DOWN')) throw new Error('Unauthorized')
     return new Map(symbols.filter((s) => QUOTES[s]).map((s) => [s, QUOTES[s]]))
   }),
   search: vi.fn(async (q) => ({
-    quotes: { FR0000000001: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], ALPHA: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }] }[q] ?? [],
+    quotes: { FR0000000001: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], ALPHA: [{ symbol: 'AAA.PA', quoteType: 'EQUITY' }], 'Receipt Co': ['REC.IL', 'RECP.F', 'REC.BE', 'REC.MU', 'REC.F'].map((symbol) => ({ symbol })) }[q] ?? [],
   })),
   chart: vi.fn(async (symbol) => ({
     LONDON: {
@@ -138,6 +146,19 @@ describe('/api/resolve', () => {
   it('does not flag a match made on the ISIN', async () => {
     const { body } = await get('/api/resolve?isins=FR0000000001')
     expect(body).toEqual([{ isin: 'FR0000000001', symbol: 'AAA.PA', currency: 'EUR', name: 'Alpha' }])
+  })
+})
+
+describe('/api/listing', () => {
+  it('finds the same security in another currency, not its sister class', async () => {
+    const { body } = await get('/api/listing?symbol=REC.IL&isin=US0000000003&currency=EUR')
+    expect(body).toEqual({ isin: 'US0000000003', symbol: 'REC.F', currency: 'EUR', name: 'Receipt' })
+  })
+
+  it('answers null rather than a doubt', async () => {
+    expect((await get('/api/listing?symbol=REC.IL&currency=GBP')).body).toBeNull()
+    expect((await get('/api/listing?symbol=AAA.PA&currency=USD')).body).toBeNull()
+    expect((await get('/api/listing?symbol=REC.IL')).status).toBe(400)
   })
 })
 

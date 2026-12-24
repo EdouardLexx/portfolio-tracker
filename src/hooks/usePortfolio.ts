@@ -19,8 +19,9 @@ import {
 } from '../parsers/goldManual'
 import {
   buildCashMovement,
+  brokerCashMovement,
   buildSavingsDeposit,
-  cashQuote,
+  cashQuotes,
   savingsBalance,
   savingsQuote,
   typeBalance,
@@ -140,7 +141,6 @@ export function usePortfolio(scope: Scope) {
       ...new Set(allTransactions.filter((t) => t.account === 'gold').map((t) => t.symbol!)),
     ]
     const deposits = allTransactions.filter((t) => t.account === 'savings')
-    const moves = allTransactions.filter((t) => t.account === 'cash')
     return [
       ...market.quotes,
       ...goldQuotes(coinIds, goldSpotUSD, rates.USD),
@@ -152,9 +152,7 @@ export function usePortfolio(scope: Scope) {
             ),
           ]
         : []),
-      ...(moves.length
-        ? [cashQuote(moves.reduce((sum, t) => sum + t.amountEUR, 0), moves.length)]
-        : []),
+      ...cashQuotes(allTransactions),
     ]
   }, [market.quotes, goldSpotUSD, rates, allTransactions, savings])
 
@@ -317,6 +315,16 @@ export function usePortfolio(scope: Scope) {
     (date: string, amountEUR: number) =>
       addLine(buildCashMovement(date, amountEUR), 'Mouvement enregistré.'),
     [addLine]
+  )
+
+  /** Sets what is waiting at a broker, as its site shows it. */
+  const setBrokerCash = useCallback(
+    (broker: AccountKind, balanceEUR: number) =>
+      void commitTransactions((stored) => {
+        const move = brokerCashMovement(stored, broker, balanceEUR)
+        return move ? sortTransactionsDesc([move, ...stored]) : stored
+      }),
+    [commitTransactions]
   )
 
   const setSavingsBalance = useCallback(
@@ -493,6 +501,7 @@ export function usePortfolio(scope: Scope) {
     addGoldEntry,
     addSavingsDeposit,
     addCashMovement,
+    setBrokerCash,
     setSavingsBalance,
     savings,
     savingsRate,

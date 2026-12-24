@@ -186,6 +186,10 @@ affichés : vérifier avant de toucher.
   mesurent à partir de lui. Un solde saisi avance avec les versements
   enregistrés ensuite. Un relevé importé **remplace** les saisies de la période
   qu'il couvre (`replaceTypedSavings`).
+- **Espèces chez un courtier** : compte `cash`, symbole `CASH-<compte>`. Un solde saisi
+  devient le mouvement qui y mène (`brokerCashMovement`) : jamais un gain ni une perte.
+- **Place de cotation** : une ligne DEGIRO suit une cotation dans sa devise d'achat quand
+  `/api/listing` en trouve une sûre (`misplaced`), sauf symbole choisi à la main.
 - **Emprunts** (`src/utils/loans.ts`) : modèle à part (`Loan`), jamais des
   `Transaction`. Taux fixe, taux mensuel = nominal / 12, intérêts arrondis au
   centime chaque mois, dernière échéance absorbe les arrondis. La durée inclut
